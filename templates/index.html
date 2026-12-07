@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car/Airplane Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=1796621403">
+    <link rel="stylesheet" href="/static/css/style.css?v=2">
 </head>
 <body>
     <div class="container">
@@ -22,10 +22,6 @@
                     <div class="upload-icon">📁</div>
                     <p>Drag & drop video here, or</p>
                     <button onclick="document.getElementById('video-input').click()" id="browse-btn">Browse files</button>
-                    <div id="process-control" style="margin-top: 10px; display: none;">
-                        <button onclick="startProcessing()" id="process-btn" class="btn-primary">▶️ Process Video</button>
-                        <button onclick="clearResults()" class="btn-secondary" style="margin-left: 10px;">Clear</button>
-                    </div>
                     <p class="file-types">Supported: MP4, AVI, MOV, MKV, WebM, JPG, PNG</p>
                 </div>
 
@@ -35,7 +31,7 @@
             <section class="url-section">
                 <h2>Process Video from URL</h2>
                 <div class="form-group">
-                    <input type="text" id="video-url" placeholder="Enter video URL (direct link or stream)">
+                    <input type="text" id="video-url" placeholder="Enter a direct video file URL">
                     <select id="format-select">
                         <option value="png">PNG (High quality)</option>
                         <option value="jpeg">JPEG (Optimized size)</option>
@@ -53,7 +49,8 @@
                     <label><input type="checkbox" id="detect-airplanes" checked> Airplanes</label>
                     <div class="settings-info">
                         <p>Minimum confidence: 25%</p>
-                        <p>Frame sampling: Every Nth frame to reduce processing time</p>
+                        <p>Frame sampling: every 10th frame</p>
+                        <p>Settings and output format apply to uploads and URLs</p>
                     </div>
                 </div>
             </section>
@@ -96,10 +93,10 @@
         </main>
 
         <footer>
-            <p>Franklin Detection Model (YOLOv8) • Detects cars and airplanes automatically</p>
+            <p>YOLOv8 • Detects cars and airplanes automatically</p>
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=1796621402"></script>
+    <script src="/static/js/app.js?v=2"></script>
 </body>
 </html>

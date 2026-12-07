@@ -5,3 +5,8 @@ __pycache__/
 .env
 venv/
 .venv/
+outputs/
+.DS_Store
+*.pt
+models/
+app.pid
