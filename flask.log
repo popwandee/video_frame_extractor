@@ -1,0 +1,227 @@
+ * Serving Flask app 'app'
+ * Debug mode: on
+[31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://192.168.1.203:5000
+[33mPress CTRL+C to quit[0m
+ * Restarting with stat
+ * Debugger is active!
+ * Debugger PIN: 140-251-433
+127.0.0.1 - - [07/Dec/2026 12:15:22] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:16:31] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:16:34] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:16:34] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:16:34] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:16:35] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:16:35] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:16:35] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:16:36] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:16:36] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:16:36] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:16:41] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:17:49] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:17:49] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:17:49] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:17:49] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+127.0.0.1 - - [07/Dec/2026 12:17:54] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:18:15] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:18:15] "GET /static/css/style.css HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:18:15] "GET /static/js/app.js HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:18:15] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+127.0.0.1 - - [07/Dec/2026 12:18:32] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:19:42] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:19:58] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:19:59] "GET / HTTP/1.1" 200 -
+ * Detected change in '/home/cnx/video_frame_extractor/app.py', reloading
+ * Restarting with stat
+ * Debugger is active!
+ * Debugger PIN: 140-251-433
+127.0.0.1 - - [07/Dec/2026 12:21:39] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:21:42] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:21:42] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:42] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:43] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:21:43] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:43] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:45] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:21:45] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:45] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:47] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:21:47] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:47] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:21:52] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+127.0.0.1 - - [07/Dec/2026 12:22:10] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 12:22:10] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:22:10] "[36mGET /static/js/app.js HTTP/1.1[0m" 304 -
+127.0.0.1 - - [07/Dec/2026 12:22:16] "[35m[1mPOST /upload HTTP/1.1[0m" 500 -
+Traceback (most recent call last):
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1514, in wsgi_app
+    response = self.handle_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/cnx/video_frame_extractor/venv/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/cnx/video_frame_extractor/app.py", line 242, in upload_video
+    results = processor.process_video(str(upload_path), output_format='png', quality=85)
+  File "/home/cnx/video_frame_extractor/app.py", line 131, in process_video
+    results_temp = self.model(small_frame, verbose=False, conf=self.min_confidence)[0]
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'VideoProcessor' object is not callable
+/home/cnx/.hermes/tools/python-3.14.9+20261021-linux-x64/lib/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-adhpui2_'}
+  warnings.warn(

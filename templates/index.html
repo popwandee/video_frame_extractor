@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Frame Extractor - Car/Airplane Detection</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=1796621403">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎥 Video Frame Extractor</h1>
+            <p>Extract frames containing cars or airplanes from videos</p>
+        </header>
+
+        <main>
+            <!-- Upload Section -->
+            <section class="upload-section">
+                <h2>Upload Video File</h2>
+                <div class="upload-area" id="drop-zone">
+                    <input type="file" id="video-input" accept=".mp4,.avi,.mov,.mkv,.webm,.flv,.m4v,.wmv,.jpg,.jpeg,.png" hidden>
+                    <div class="upload-icon">📁</div>
+                    <p>Drag & drop video here, or</p>
+                    <button onclick="document.getElementById('video-input').click()" id="browse-btn">Browse files</button>
+                    <div id="process-control" style="margin-top: 10px; display: none;">
+                        <button onclick="startProcessing()" id="process-btn" class="btn-primary">▶️ Process Video</button>
+                        <button onclick="clearResults()" class="btn-secondary" style="margin-left: 10px;">Clear</button>
+                    </div>
+                    <p class="file-types">Supported: MP4, AVI, MOV, MKV, WebM, JPG, PNG</p>
+                </div>
+
+            </section>
+
+            <!-- URL Input Section -->
+            <section class="url-section">
+                <h2>Process Video from URL</h2>
+                <div class="form-group">
+                    <input type="text" id="video-url" placeholder="Enter video URL (direct link or stream)">
+                    <select id="format-select">
+                        <option value="png">PNG (High quality)</option>
+                        <option value="jpeg">JPEG (Optimized size)</option>
+                    </select>
+                    <input type="number" id="quality-input" min="1" max="100" value="85" placeholder="Quality (1-100)">
+                    <button onclick="processUrl()">Process URL</button>
+                </div>
+            </section>
+
+            <!-- Settings -->
+            <section class="settings-section">
+                <h2>Detection Settings</h2>
+                <div class="checkbox-group">
+                    <label><input type="checkbox" id="detect-cars" checked> Cars</label>
+                    <label><input type="checkbox" id="detect-airplanes" checked> Airplanes</label>
+                    <div class="settings-info">
+                        <p>Minimum confidence: 25%</p>
+                        <p>Frame sampling: Every Nth frame to reduce processing time</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Supported URL Info -->
+            <section class="url-support-section">
+                <h2>💡 URL Support</h2>
+                <p><strong>Supported:</strong> Direct video links (.mp4, .mov, .avi from file hosts)</p>
+                <p><strong>Not Supported:</strong> YouTube, Vimeo, Facebook, TikTok (download first then upload)</p>
+                <div class="url-hint">
+                    <p style="color: #6b7280; font-size: 0.9rem;">
+                        Tip: Download videos from social platforms using tools like yt-dlp or save-from-site, 
+                        then upload the .mp4 file directly.
+                    </p>
+                </div>
+            </section>
+
+            <!-- Results Section -->
+            <section id="results-section" class="results-section hidden">
+                <h2>Results (<span id="result-count">0</span> frames extracted)</h2>
+                <div id="processing-status" class="hidden">
+                    <div class="spinner"></div>
+                    <p>Processing video... This may take a while for large files.</p>
+                    <p id="progress-text">Initializing model...</p>
+                </div>
+                
+                <div id="frames-container" class="frames-container hidden"></div>
+
+                <!-- Action Buttons -->
+                <div id="actions-section" class="hidden">
+                    <a id="download-all-btn" href="#" class="btn-primary">⬇️ Download All Frames</a>
+                    <button type="button" onclick="clearResults()" class="btn-secondary">Clear Results</button>
+                </div>
+            </section>
+
+            <!-- Error Display -->
+            <section id="error-section" class="error-section hidden">
+                <p class="error-text"></p>
+            </section>
+        </main>
+
+        <footer>
+            <p>Franklin Detection Model (YOLOv8) • Detects cars and airplanes automatically</p>
+        </footer>
+    </div>
+
+    <script src="/static/js/app.js?v=1796621402"></script>
+</body>
+</html>
