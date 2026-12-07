@@ -9,4 +9,5 @@ outputs/
 .DS_Store
 *.pt
 models/
+previews/
 app.pid

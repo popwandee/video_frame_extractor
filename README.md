@@ -30,18 +30,24 @@ is plain HTTP, so use a trusted network or put an HTTPS proxy in front.
 - Uploads video or JPG/PNG files, or a direct http(s) file URL, up to 500 MB.
 - URLs that point to local or private network addresses are refused.
 - Every 10th frame is analysed; at most 300 frames are saved per video.
-- Frames are kept in `outputs/<job id>/`. They are never deleted automatically.
+- Found frames go to a temporary folder, `previews/<job id>/`, for you to review.
+- **Download selected** moves your choice to `outputs/<job id>/`, downloads it as
+  a zip and erases the other frames. **Discard all** erases everything.
+- Previews you do not act on are erased after 60 minutes (`PREVIEW_TTL_MINUTES`).
+- Kept frames in `outputs/` are never deleted automatically.
 - Uploaded videos are deleted after processing.
 - Processing happens during the request, so long videos take a while.
 
-Environment variables: `HOST`, `PORT`, `APP_PASSWORD`, `DATA_DIR`, `YOLO_MODEL_PATH`.
+Environment variables: `HOST`, `PORT`, `APP_PASSWORD`, `DATA_DIR`, `YOLO_MODEL_PATH`, `PREVIEW_TTL_MINUTES`.
 
 ## API
 
 - `POST /upload` (form: `video`, `classes`, `format`, `quality`)
 - `POST /process-url` (JSON: `url`, `classes`, `format`, `quality`)
-- `GET /outputs/<job id>/<file>`
-- `GET /download-all/<job id>` (zip)
+- `GET /previews/<job id>/<file>`
+- `POST /jobs/<job id>/keep` (JSON: `files`, a list of frame names)
+- `POST /jobs/<job id>/discard`
+- `GET /download-all/<job id>` (zip of kept frames)
 - `GET /health`
 
 `classes` is `car`, `airplane` or `car,airplane`.

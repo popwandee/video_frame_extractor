@@ -422,3 +422,29 @@ footer {
 .hidden {
     display: none !important;
 }
+
+/* Preview selection */
+.selection-bar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.selection-bar button { flex: 0; white-space: nowrap; }
+
+.frame-choose { display: block; position: relative; cursor: pointer; }
+
+.frame-select {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 24px;
+    height: 24px;
+}
+
+.frame-card.selected { outline: 4px solid var(--success-color); }
+
+.frame-image { object-fit: contain; }
+
+#save-btn:disabled { opacity: 0.5; cursor: not-allowed; }

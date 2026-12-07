@@ -1,4 +1,5 @@
 import io
+import os
 import tempfile
 import unittest
 import zipfile
@@ -57,9 +58,37 @@ class AppTest(unittest.TestCase):
         self.assertEqual(body["results"][0]["detected_classes"], ["airplane"])
         with self.client.get(body["results"][0]["url"]) as image:
             self.assertEqual(image.status_code, 200)
-        with self.client.get(f"/download-all/{body['job_id']}") as archive:
-            self.assertEqual(len(zipfile.ZipFile(io.BytesIO(archive.data)).namelist()), 3)
         self.assertEqual(list((self.dir / "uploads").iterdir()), [])
+
+    def test_keep_selected_erases_the_rest(self):
+        job = self.upload().get_json()["job_id"]
+        chosen = ["frame_000001.png", "frame_000021.png"]
+        response = self.client.post(f"/jobs/{job}/keep", json={"files": chosen})
+        self.assertEqual(response.get_json()["kept"], 2)
+        self.assertFalse((self.dir / "previews" / job).exists())
+        self.assertEqual(sorted(p.name for p in (self.dir / "outputs" / job).iterdir()), chosen)
+        with self.client.get(response.get_json()["download_url"]) as archive:
+            self.assertEqual(sorted(zipfile.ZipFile(io.BytesIO(archive.data)).namelist()), chosen)
+        again = self.client.post(f"/jobs/{job}/keep", json={"files": chosen})
+        self.assertEqual(again.status_code, 404)
+
+    def test_bad_selection_erases_nothing(self):
+        job = self.upload().get_json()["job_id"]
+        for files in ([], ["../../app.py"], ["frame_000001.png", "frame_999999.png"], "x", [1]):
+            response = self.client.post(f"/jobs/{job}/keep", json={"files": files})
+            self.assertEqual(response.status_code, 400, files)
+        self.assertEqual(len(list((self.dir / "previews" / job).iterdir())), 3)
+        self.assertFalse((self.dir / "outputs").exists())
+
+    def test_discard_and_expiry(self):
+        first, second = (self.upload().get_json()["job_id"] for _ in range(2))
+        self.client.post(f"/jobs/{first}/discard")
+        self.assertFalse((self.dir / "previews" / first).exists())
+        webapp.remove_expired()
+        self.assertTrue((self.dir / "previews" / second).exists())
+        os.utime(self.dir / "previews" / second, (0, 0))
+        webapp.remove_expired()
+        self.assertFalse((self.dir / "previews" / second).exists())
 
     def test_bad_input_is_rejected_with_json(self):
         for response in (self.upload(b"x", "a.exe"), self.upload(b"junk", "a.mp4"),

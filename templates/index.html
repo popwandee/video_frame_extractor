@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car/Airplane Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=2">
+    <link rel="stylesheet" href="/static/css/style.css?v=3">
 </head>
 <body>
     <div class="container">
@@ -70,20 +70,31 @@
 
             <!-- Results Section -->
             <section id="results-section" class="results-section hidden">
-                <h2>Results (<span id="result-count">0</span> frames extracted)</h2>
+                <h2>Results (<span id="result-count">0</span> frames found)</h2>
                 <div id="processing-status" class="hidden">
                     <div class="spinner"></div>
                     <p>Processing video... This may take a while for large files.</p>
                     <p id="progress-text">Initializing model...</p>
                 </div>
                 
+                <div id="selection-bar" class="selection-bar hidden">
+                    <button type="button" id="select-all-btn" class="btn-secondary">Select all</button>
+                    <button type="button" id="select-none-btn" class="btn-secondary">Select none</button>
+                    <span id="selection-info"></span>
+                    <span>Unsaved frames are erased after <span id="expiry-minutes">60</span> minutes.</span>
+                </div>
+
                 <div id="frames-container" class="frames-container hidden"></div>
 
                 <!-- Action Buttons -->
                 <div id="actions-section" class="hidden">
-                    <a id="download-all-btn" href="#" class="btn-primary">⬇️ Download All Frames</a>
-                    <button type="button" onclick="clearResults()" class="btn-secondary">Clear Results</button>
+                    <button type="button" id="save-btn" class="btn-primary">⬇️ Download selected, erase the rest</button>
+                    <button type="button" id="discard-btn" class="btn-secondary">Discard all</button>
                 </div>
+
+                <p id="saved-message" class="hidden">
+                    Saved. <a id="download-again" href="#">Download again</a>
+                </p>
             </section>
 
             <!-- Error Display -->
@@ -97,6 +108,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=2"></script>
+    <script src="/static/js/app.js?v=3"></script>
 </body>
 </html>
