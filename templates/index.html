@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car/Airplane Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=5">
+    <link rel="stylesheet" href="/static/css/style.css?v=6">
 </head>
 <body>
     <div class="container">
@@ -77,16 +77,13 @@
                         <button type="button" id="select-best-btn" class="btn-secondary">Best of each group</button>
                         <button type="button" id="select-all-btn" class="btn-secondary">Select all</button>
                         <button type="button" id="select-none-btn" class="btn-secondary">Select none</button>
+                        <button type="button" id="save-btn" class="btn-primary">⬇️ Download selected, erase the rest</button>
+                        <button type="button" id="discard-btn" class="btn-secondary">Discard all</button>
                         <span id="selection-info"></span>
                         <span>Unsaved frames are erased after <span id="expiry-minutes">60</span> minutes.</span>
                     </div>
 
                     <div id="frames-container" class="frames-container hidden"></div>
-
-                    <div id="actions-section" class="hidden">
-                        <button type="button" id="save-btn" class="btn-primary">⬇️ Download selected, erase the rest</button>
-                        <button type="button" id="discard-btn" class="btn-secondary">Discard all</button>
-                    </div>
 
                     <p id="saved-message" class="hidden">
                         Saved. <a id="download-again" href="#">Download again</a>
@@ -159,6 +156,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=5"></script>
+    <script src="/static/js/app.js?v=6"></script>
 </body>
 </html>

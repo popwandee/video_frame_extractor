@@ -144,7 +144,7 @@ function displayResults(data) {
     });
     selectBestOfEach();
     $('expiry-minutes').textContent = data.expires_in_minutes;
-    ['selection-bar', 'frames-container', 'actions-section'].forEach((id) => $(id).classList.remove('hidden'));
+    ['selection-bar', 'frames-container'].forEach((id) => $(id).classList.remove('hidden'));
     updateSelection();
 }
 
@@ -203,7 +203,7 @@ async function discardPreview() {
 
 function hidePreview() {
     $('frames-container').replaceChildren();
-    ['selection-bar', 'frames-container', 'actions-section'].forEach((id) => $(id).classList.add('hidden'));
+    ['selection-bar', 'frames-container'].forEach((id) => $(id).classList.add('hidden'));
 }
 
 function clearResults() {
