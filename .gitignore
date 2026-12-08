@@ -11,3 +11,5 @@ outputs/
 models/
 previews/
 app.pid
+password.json
+password.tmp

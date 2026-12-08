@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 let busy = false;
 let jobId = null;  // preview waiting for a decision
+let previousTab = 'home';
 
 function options() {
     const classes = [];
@@ -21,6 +22,7 @@ async function submit(path, init, message) {
     if (jobId && !confirm('Erase the frames you have not saved yet?')) return;
 
     busy = true;
+    showTab('results');
     await discardPreview();
     clearResults();
     $('progress-text').textContent = message;
@@ -34,6 +36,7 @@ async function submit(path, init, message) {
     } catch (error) {
         $('results-section').classList.add('hidden');
         showError(error.message);
+        showTab(previousTab);
     } finally {
         $('processing-status').classList.add('hidden');
         busy = false;
@@ -112,6 +115,8 @@ function displayResults(data) {
     $('result-count').textContent = data.results_count + (data.truncated ? '+ (limit reached)' : '');
     if (!data.results_count) {
         showError('No frames with the selected objects were found.');
+        $('results-section').classList.add('hidden');
+        showTab(previousTab);
         return;
     }
     jobId = data.job_id;
@@ -232,3 +237,113 @@ $('discard-btn').addEventListener('click', async () => {
     clearResults();
 });
 window.addEventListener('beforeunload', (e) => { if (jobId) e.preventDefault(); });
+
+
+// ---- Tabs ----
+const TABS = ['home', 'url', 'results', 'settings'];
+let currentTab = 'home';
+
+function showTab(name, updateHash = true) {
+    if (!TABS.includes(name)) name = 'home';
+    if (currentTab !== 'results' && currentTab !== name) previousTab = currentTab;
+    currentTab = name;
+    TABS.forEach((tab) => {
+        const active = tab === name;
+        $(`tab-${tab}`).classList.toggle('active', active);
+        const button = $(`tab-btn-${tab}`);
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-selected', active);
+        button.tabIndex = active ? 0 : -1;
+    });
+    if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+}
+
+function showSubtab(name) {
+    document.querySelectorAll('.subtab-panel').forEach((panel) => {
+        panel.classList.toggle('active', panel.id === `subtab-${name}`);
+    });
+    document.querySelectorAll('.subtab-btn').forEach((button) => {
+        const active = button.dataset.subtab === name;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-selected', active);
+    });
+}
+
+document.querySelectorAll('.tab-btn').forEach((button) => {
+    button.addEventListener('click', () => showTab(button.dataset.tab));
+});
+document.querySelectorAll('.subtab-btn').forEach((button) => {
+    button.addEventListener('click', () => showSubtab(button.dataset.subtab));
+});
+document.querySelector('.tabs').addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const next = TABS[(TABS.indexOf(currentTab) + step + TABS.length) % TABS.length];
+    showTab(next);
+    $(`tab-btn-${next}`).focus();
+});
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1), false));
+
+// ---- Detection settings are remembered in this browser ----
+const SETTINGS_KEY = 'vfe-detection';
+
+function loadSettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        if (typeof saved.cars === 'boolean') $('detect-cars').checked = saved.cars;
+        if (typeof saved.airplanes === 'boolean') $('detect-airplanes').checked = saved.airplanes;
+        if (['png', 'jpeg'].includes(saved.format)) $('format-select').value = saved.format;
+        if (Number.isInteger(saved.quality)) $('quality-input').value = Math.min(Math.max(saved.quality, 1), 100);
+    } catch (e) { /* ignore unreadable settings */ }
+}
+
+function saveSettings() {
+    try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+            cars: $('detect-cars').checked,
+            airplanes: $('detect-airplanes').checked,
+            format: $('format-select').value,
+            quality: parseInt($('quality-input').value, 10) || 85,
+        }));
+    } catch (e) { /* storage may be blocked */ }
+}
+
+['detect-cars', 'detect-airplanes', 'format-select', 'quality-input'].forEach((id) => {
+    $(id).addEventListener('change', saveSettings);
+});
+
+// ---- Change password ----
+function passwordMessage(text, ok) {
+    const node = $('password-message');
+    node.textContent = text;
+    node.classList.remove('hidden', 'ok', 'bad');
+    node.classList.add(ok ? 'ok' : 'bad');
+}
+
+$('password-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const next = $('new-password').value;
+    if (next !== $('confirm-password').value) return passwordMessage('The new passwords do not match.', false);
+    $('password-btn').disabled = true;
+    try {
+        const response = await fetch('/settings/password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ current: $('current-password').value, new: next }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || `Request failed (HTTP ${response.status}).`);
+        $('password-form').reset();
+        passwordMessage('Password changed. Signing you in again...', true);
+        // the browser still holds the old password, so it asks for the new one
+        setTimeout(() => location.reload(), 1500);
+    } catch (error) {
+        passwordMessage(error.message, false);
+    } finally {
+        $('password-btn').disabled = false;
+    }
+});
+
+loadSettings();
+showSubtab('user');
+showTab(location.hash.slice(1) === 'results' ? 'home' : location.hash.slice(1), false);

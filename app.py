@@ -3,8 +3,10 @@ Video Frame Extractor: saves the frames of a video in which YOLOv8 detects
 cars or airplanes.
 """
 
+import hashlib
 import hmac
 import io
+import json
 import os
 import re
 import shutil
@@ -19,6 +21,7 @@ from urllib.parse import urlsplit
 import cv2
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
+from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 from fetch import FetchError, download
@@ -29,6 +32,8 @@ CLASSES = {"car": 2, "airplane": 4}  # COCO class indices
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 FRAME_NAME = re.compile(r"frame_\d{6,}\.(png|jpg)")
 MAX_BYTES = 500 * 1024 * 1024
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
 
 app = Flask(__name__)
 app.config.update(
@@ -49,6 +54,8 @@ _model = None
 _model_lock = threading.Lock()  # one inference at a time
 _active_jobs = set()            # being processed, so never expired
 _files_lock = threading.Lock()  # guards keeping, discarding and expiry
+_password_lock = threading.Lock()
+_verified = set()               # (stored hash, sha256 of password) already checked, to stay fast
 
 
 def get_model():
@@ -98,6 +105,48 @@ def start_cleanup():
             time.sleep(min(300, app.config["PREVIEW_TTL"]))
 
     threading.Thread(target=loop, daemon=True).start()
+
+
+def password_file():
+    return app.config["DATA_DIR"] / "password.json"
+
+
+def stored_hash():
+    """Hash of a password changed in the web app; it replaces APP_PASSWORD."""
+    try:
+        return json.loads(password_file().read_text(encoding="utf-8"))["hash"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def password_required():
+    return bool(stored_hash() or app.config["PASSWORD"])
+
+
+def password_matches(candidate):
+    stored = stored_hash()
+    if not stored:
+        return hmac.compare_digest(candidate.encode(), app.config["PASSWORD"].encode())
+    key = (stored, hashlib.sha256(candidate.encode()).hexdigest())
+    if key in _verified:
+        return True
+    if check_password_hash(stored, candidate):
+        _verified.add(key)
+        return True
+    return False
+
+
+def save_password(new):
+    path = password_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({"hash": generate_password_hash(new)}), encoding="utf-8")
+    try:
+        temp.chmod(0o600)
+    except OSError:
+        pass
+    temp.replace(path)
+    _verified.clear()
 
 
 def extension(filename):
@@ -245,10 +294,9 @@ def process_and_remove(path, options):
 
 @app.before_request
 def protect():
-    password = app.config["PASSWORD"]
-    if password:
+    if password_required():
         auth = request.authorization
-        if not auth or not hmac.compare_digest((auth.password or "").encode(), password.encode()):
+        if not auth or not password_matches(auth.password or ""):
             return "Authentication required", 401, {"WWW-Authenticate": 'Basic realm="frames"'}
     # stop other websites from posting to this app through the user's browser
     origin = request.headers.get("Origin")
@@ -263,7 +311,29 @@ def json_error(error):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", has_password=password_required(),
+                           min_password=MIN_PASSWORD_LENGTH)
+
+
+@app.route("/settings/password", methods=["POST"])
+def change_password():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, "Send the current and the new password.")
+    current, new = data.get("current", ""), data.get("new", "")
+    if not isinstance(current, str) or not isinstance(new, str):
+        abort(400, "Passwords must be text.")
+    with _password_lock:
+        if password_required() and not password_matches(current):
+            time.sleep(1)  # slow down guessing
+            abort(403, "The current password is wrong.")
+        if not MIN_PASSWORD_LENGTH <= len(new) <= MAX_PASSWORD_LENGTH:
+            abort(400, f"The new password must have {MIN_PASSWORD_LENGTH} to "
+                       f"{MAX_PASSWORD_LENGTH} characters.")
+        if new == current:
+            abort(400, "The new password must differ from the current one.")
+        save_password(new)
+    return jsonify({"success": True})
 
 
 @app.route("/upload", methods=["POST"])
@@ -355,7 +425,7 @@ def health_check():
 def main():
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "5000"))
-    if host not in ("127.0.0.1", "localhost", "::1") and not app.config["PASSWORD"]:
+    if host not in ("127.0.0.1", "localhost", "::1") and not password_required():
         sys.exit("Set APP_PASSWORD before listening on a network address.")
     start_cleanup()
     app.run(host=host, port=port, debug=False)

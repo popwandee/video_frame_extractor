@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car/Airplane Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=4">
+    <link rel="stylesheet" href="/static/css/style.css?v=5">
 </head>
 <body>
     <div class="container">
@@ -13,96 +13,145 @@
             <p>Extract frames containing cars or airplanes from videos</p>
         </header>
 
+        <nav class="tabs" role="tablist" aria-label="Main menu">
+            <button type="button" role="tab" class="tab-btn" data-tab="home" id="tab-btn-home">🏠 Home</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="url" id="tab-btn-url">🔗 Video URL</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="results" id="tab-btn-results">🖼️ Results</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="settings" id="tab-btn-settings">⚙️ Settings</button>
+        </nav>
+
         <main>
-            <!-- Upload Section -->
-            <section class="upload-section">
-                <h2>Upload Video File</h2>
-                <div class="upload-area" id="drop-zone">
-                    <input type="file" id="video-input" accept=".mp4,.avi,.mov,.mkv,.webm,.flv,.m4v,.wmv,.jpg,.jpeg,.png" hidden>
-                    <div class="upload-icon">📁</div>
-                    <p>Drag & drop video here, or</p>
-                    <button onclick="document.getElementById('video-input').click()" id="browse-btn">Browse files</button>
-                    <p class="file-types">Supported: MP4, AVI, MOV, MKV, WebM, JPG, PNG</p>
-                </div>
-
+            <!-- Error Display (visible on every tab) -->
+            <section id="error-section" class="error-section hidden">
+                <p class="error-text"></p>
             </section>
 
-            <!-- URL Input Section -->
-            <section class="url-section">
-                <h2>Process Video from URL</h2>
-                <div class="form-group">
-                    <input type="text" id="video-url" placeholder="Enter a direct video file URL">
-                    <select id="format-select">
-                        <option value="png">PNG (High quality)</option>
-                        <option value="jpeg">JPEG (Optimized size)</option>
-                    </select>
-                    <input type="number" id="quality-input" min="1" max="100" value="85" placeholder="Quality (1-100)">
-                    <button onclick="processUrl()">Process URL</button>
-                </div>
-            </section>
+            <!-- Home: upload -->
+            <div class="tab-panel" id="tab-home" role="tabpanel" aria-labelledby="tab-btn-home">
+                <section class="upload-section">
+                    <h2>Upload Video File</h2>
+                    <div class="upload-area" id="drop-zone">
+                        <input type="file" id="video-input" accept=".mp4,.avi,.mov,.mkv,.webm,.flv,.m4v,.wmv,.jpg,.jpeg,.png" hidden>
+                        <div class="upload-icon">📁</div>
+                        <p>Drag & drop video here, or</p>
+                        <button onclick="document.getElementById('video-input').click()" id="browse-btn">Browse files</button>
+                        <p class="file-types">Supported: MP4, AVI, MOV, MKV, WebM, JPG, PNG</p>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Video URL -->
+            <div class="tab-panel" id="tab-url" role="tabpanel" aria-labelledby="tab-btn-url">
+                <section class="url-section">
+                    <h2>Process Video from URL</h2>
+                    <div class="form-group">
+                        <input type="text" id="video-url" placeholder="Enter a direct video file URL">
+                        <button onclick="processUrl()">Process URL</button>
+                    </div>
+                </section>
+
+                <section class="url-support-section">
+                    <h2>💡 URL Support</h2>
+                    <p><strong>Supported:</strong> Direct video links (.mp4, .mov, .avi from file hosts)</p>
+                    <p><strong>Not Supported:</strong> YouTube, Vimeo, Facebook, TikTok (download first then upload)</p>
+                    <div class="url-hint">
+                        <p style="color: #6b7280; font-size: 0.9rem;">
+                            Tip: Download videos from social platforms using tools like yt-dlp or save-from-site,
+                            then upload the .mp4 file directly.
+                        </p>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Results -->
+            <div class="tab-panel" id="tab-results" role="tabpanel" aria-labelledby="tab-btn-results">
+                <section id="results-section" class="results-section hidden">
+                    <h2>Results (<span id="result-count">0</span> frames found)</h2>
+                    <div id="processing-status" class="hidden">
+                        <div class="spinner"></div>
+                        <p>Processing video... This may take a while for large files.</p>
+                        <p id="progress-text">Initializing model...</p>
+                    </div>
+
+                    <div id="selection-bar" class="selection-bar hidden">
+                        <button type="button" id="select-best-btn" class="btn-secondary">Best of each group</button>
+                        <button type="button" id="select-all-btn" class="btn-secondary">Select all</button>
+                        <button type="button" id="select-none-btn" class="btn-secondary">Select none</button>
+                        <span id="selection-info"></span>
+                        <span>Unsaved frames are erased after <span id="expiry-minutes">60</span> minutes.</span>
+                    </div>
+
+                    <div id="frames-container" class="frames-container hidden"></div>
+
+                    <div id="actions-section" class="hidden">
+                        <button type="button" id="save-btn" class="btn-primary">⬇️ Download selected, erase the rest</button>
+                        <button type="button" id="discard-btn" class="btn-secondary">Discard all</button>
+                    </div>
+
+                    <p id="saved-message" class="hidden">
+                        Saved. <a id="download-again" href="#">Download again</a>
+                    </p>
+                </section>
+                <section id="results-empty" class="results-empty">
+                    <p>No results yet. Upload a video on the Home tab or process a URL.</p>
+                </section>
+            </div>
 
             <!-- Settings -->
-            <section class="settings-section">
-                <h2>Detection Settings</h2>
-                <div class="checkbox-group">
-                    <label><input type="checkbox" id="detect-cars" checked> Cars</label>
-                    <label><input type="checkbox" id="detect-airplanes" checked> Airplanes</label>
+            <div class="tab-panel" id="tab-settings" role="tabpanel" aria-labelledby="tab-btn-settings">
+                <div class="subtabs" role="tablist" aria-label="Settings menu">
+                    <button type="button" role="tab" class="subtab-btn" data-subtab="user">👤 User</button>
+                    <button type="button" role="tab" class="subtab-btn" data-subtab="detection">🎯 Detection</button>
+                </div>
+
+                <section class="subtab-panel" id="subtab-user">
+                    <h2>Change password</h2>
+                    <form id="password-form" class="settings-form" autocomplete="off">
+                        {% if has_password %}
+                        <label>Current password
+                            <input type="password" id="current-password" autocomplete="current-password" required>
+                        </label>
+                        {% else %}
+                        <p class="settings-note">No password is set yet. Choose one to protect this app.</p>
+                        <input type="hidden" id="current-password" value="">
+                        {% endif %}
+                        <label>New password ({{ min_password }}+ characters)
+                            <input type="password" id="new-password" minlength="{{ min_password }}" maxlength="128" autocomplete="new-password" required>
+                        </label>
+                        <label>Confirm new password
+                            <input type="password" id="confirm-password" minlength="{{ min_password }}" maxlength="128" autocomplete="new-password" required>
+                        </label>
+                        <button type="submit" class="btn-primary" id="password-btn">Change password</button>
+                        <p id="password-message" class="settings-note hidden" role="status"></p>
+                        <p class="settings-note">After changing it, your browser will ask you to sign in again with the new password.</p>
+                    </form>
+                </section>
+
+                <section class="subtab-panel" id="subtab-detection">
+                    <h2>Detection Settings</h2>
+                    <div class="checkbox-group">
+                        <label><input type="checkbox" id="detect-cars" checked> Cars</label>
+                        <label><input type="checkbox" id="detect-airplanes" checked> Airplanes</label>
+                    </div>
+                    <div class="settings-form">
+                        <label>Output format
+                            <select id="format-select">
+                                <option value="png">PNG (High quality)</option>
+                                <option value="jpeg">JPEG (Optimized size)</option>
+                            </select>
+                        </label>
+                        <label>JPEG quality (1-100)
+                            <input type="number" id="quality-input" min="1" max="100" value="85">
+                        </label>
+                    </div>
                     <div class="settings-info">
                         <p>Minimum confidence: 25%</p>
                         <p>Frame sampling: every 10th frame</p>
                         <p>Similar frames close in time are grouped; the best of each is pre-selected</p>
-                        <p>Settings and output format apply to uploads and URLs</p>
+                        <p>These settings apply to uploads and URLs and are remembered in this browser</p>
                     </div>
-                </div>
-            </section>
-
-            <!-- Supported URL Info -->
-            <section class="url-support-section">
-                <h2>💡 URL Support</h2>
-                <p><strong>Supported:</strong> Direct video links (.mp4, .mov, .avi from file hosts)</p>
-                <p><strong>Not Supported:</strong> YouTube, Vimeo, Facebook, TikTok (download first then upload)</p>
-                <div class="url-hint">
-                    <p style="color: #6b7280; font-size: 0.9rem;">
-                        Tip: Download videos from social platforms using tools like yt-dlp or save-from-site, 
-                        then upload the .mp4 file directly.
-                    </p>
-                </div>
-            </section>
-
-            <!-- Results Section -->
-            <section id="results-section" class="results-section hidden">
-                <h2>Results (<span id="result-count">0</span> frames found)</h2>
-                <div id="processing-status" class="hidden">
-                    <div class="spinner"></div>
-                    <p>Processing video... This may take a while for large files.</p>
-                    <p id="progress-text">Initializing model...</p>
-                </div>
-                
-                <div id="selection-bar" class="selection-bar hidden">
-                    <button type="button" id="select-best-btn" class="btn-secondary">Best of each group</button>
-                    <button type="button" id="select-all-btn" class="btn-secondary">Select all</button>
-                    <button type="button" id="select-none-btn" class="btn-secondary">Select none</button>
-                    <span id="selection-info"></span>
-                    <span>Unsaved frames are erased after <span id="expiry-minutes">60</span> minutes.</span>
-                </div>
-
-                <div id="frames-container" class="frames-container hidden"></div>
-
-                <!-- Action Buttons -->
-                <div id="actions-section" class="hidden">
-                    <button type="button" id="save-btn" class="btn-primary">⬇️ Download selected, erase the rest</button>
-                    <button type="button" id="discard-btn" class="btn-secondary">Discard all</button>
-                </div>
-
-                <p id="saved-message" class="hidden">
-                    Saved. <a id="download-again" href="#">Download again</a>
-                </p>
-            </section>
-
-            <!-- Error Display -->
-            <section id="error-section" class="error-section hidden">
-                <p class="error-text"></p>
-            </section>
+                </section>
+            </div>
         </main>
 
         <footer>
@@ -110,6 +159,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=4"></script>
+    <script src="/static/js/app.js?v=5"></script>
 </body>
 </html>

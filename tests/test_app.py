@@ -38,6 +38,7 @@ class AppTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.client = webapp.app.test_client()
+        webapp._verified.clear()
 
     def video(self, frames=25, shade=lambda n: 0):
         path = self.dir / "in.avi"
@@ -136,6 +137,39 @@ class AppTest(unittest.TestCase):
         webapp.app.config["PASSWORD"] = "pw"
         self.assertEqual(self.client.get("/").status_code, 401)
         self.assertEqual(self.client.get("/", auth=("any", "pw")).status_code, 200)
+
+    def test_password_can_be_changed(self):
+        webapp.app.config["PASSWORD"] = "old-password"
+        old, new = ("any", "old-password"), ("any", "new-password-1")
+        post = lambda **body: self.client.post("/settings/password", json=body, auth=old)
+        with mock.patch.object(webapp.time, "sleep") as sleep:
+            self.assertEqual(post(current="wrong", new="new-password-1").status_code, 403)
+            sleep.assert_called_once()
+        self.assertEqual(post(current="old-password", new="short").status_code, 400)
+        self.assertEqual(post(current="old-password", new="old-password").status_code, 400)
+        self.assertEqual(post(current=1, new="new-password-1").status_code, 400)
+        self.assertEqual(self.client.post("/settings/password", json={"current": "x", "new": "yyyyyyyy"}
+                                          ).status_code, 401)
+        self.assertFalse((self.dir / "password.json").exists())
+
+        self.assertEqual(post(current="old-password", new="new-password-1").status_code, 200)
+        self.assertNotIn("new-password-1", (self.dir / "password.json").read_text())
+        self.assertEqual(self.client.get("/", auth=old).status_code, 401)
+        self.assertEqual(self.client.get("/", auth=new).status_code, 200)
+        self.assertEqual(self.client.get("/", auth=new).status_code, 200)  # cached check
+
+    def test_password_can_be_set_when_none_exists(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        response = self.client.post("/settings/password", json={"current": "", "new": "first-password"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/").status_code, 401)
+        self.assertEqual(self.client.get("/", auth=("u", "first-password")).status_code, 200)
+
+    def test_page_has_tabs(self):
+        page = self.client.get("/").get_data(as_text=True)
+        for tab in ("home", "url", "results", "settings"):
+            self.assertIn(f'id="tab-{tab}"', page)
+        self.assertIn('id="password-form"', page)
 
     def test_network_listening_needs_password(self):
         with mock.patch.dict("os.environ", HOST="0.0.0.0"), self.assertRaises(SystemExit):
