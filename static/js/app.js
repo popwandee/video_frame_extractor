@@ -67,6 +67,47 @@ function element(tag, className, text) {
     return node;
 }
 
+function frameCard(frame, isBest, grouped) {
+    const card = element('div', 'frame-card');
+    const choose = element('label', 'frame-choose');
+    const box = element('input', 'frame-select');
+    box.type = 'checkbox';
+    box.value = frame.name;
+    const image = element('img', 'frame-image');
+    image.src = frame.url;
+    image.alt = `Frame ${frame.frame_number}`;
+    image.loading = 'lazy';
+    choose.append(box, image);
+    if (grouped && isBest) choose.append(element('span', 'best-badge', '★ Best'));
+
+    const info = element('div', 'frame-info');
+    info.append(element('div', 'frame-number',
+        `Frame #${frame.frame_number} · ${frame.timestamp.toFixed(2)}s`));
+    const badges = element('div', 'frame-classes');
+    frame.detected_classes.forEach((name) => badges.append(element('span', 'class-badge', name)));
+    const view = element('a', '', 'View full size');
+    view.href = frame.url;
+    view.target = '_blank';
+    info.append(badges, view);
+    card.append(choose, info);
+    return card;
+}
+
+function selectGroupBest(section, bestName) {
+    section.querySelectorAll('.frame-select').forEach((box) => { box.checked = box.value === bestName; });
+    updateSelection();
+}
+
+function selectBestOfEach() {
+    document.querySelectorAll('.frame-group').forEach((section) => {
+        const best = section.querySelector('.best-badge');
+        const target = best ? best.parentElement.querySelector('.frame-select')
+                            : section.querySelector('.frame-select');
+        section.querySelectorAll('.frame-select').forEach((box) => { box.checked = box === target; });
+    });
+    updateSelection();
+}
+
 function displayResults(data) {
     $('result-count').textContent = data.results_count + (data.truncated ? '+ (limit reached)' : '');
     if (!data.results_count) {
@@ -74,31 +115,29 @@ function displayResults(data) {
         return;
     }
     jobId = data.job_id;
-    data.results.forEach((frame) => {
-        const card = element('div', 'frame-card');
-        const choose = element('label', 'frame-choose');
-        const box = element('input', 'frame-select');
-        box.type = 'checkbox';
-        box.value = frame.name;
-        const image = element('img', 'frame-image');
-        image.src = frame.url;
-        image.alt = `Frame ${frame.frame_number}`;
-        image.loading = 'lazy';
-        choose.append(box, image);
-
-        const info = element('div', 'frame-info');
-        info.append(element('div', 'frame-number',
-            `Frame #${frame.frame_number} · ${frame.timestamp.toFixed(2)}s`));
-        const badges = element('div', 'frame-classes');
-        frame.detected_classes.forEach((name) => badges.append(element('span', 'class-badge', name)));
-        const view = element('a', '', 'View full size');
-        view.href = frame.url;
-        view.target = '_blank';
-
-        info.append(badges, view);
-        card.append(choose, info);
-        $('frames-container').append(card);
+    const byName = new Map(data.results.map((frame) => [frame.name, frame]));
+    const groups = data.groups && data.groups.length ? data.groups : data.results.map((frame, i) => (
+        { id: i + 1, best: frame.name, frames: [frame.name], start: frame.timestamp, end: frame.timestamp }));
+    groups.forEach((group) => {
+        const section = element('section', 'frame-group');
+        section.dataset.group = group.id;
+        const head = element('div', 'group-head');
+        const range = group.frames.length > 1
+            ? `${group.start.toFixed(1)}s – ${group.end.toFixed(1)}s` : `${group.start.toFixed(1)}s`;
+        head.append(element('strong', '', `Group ${group.id}`),
+            element('span', '', `${group.frames.length} similar frame${group.frames.length > 1 ? 's' : ''} · ${range}`));
+        if (group.frames.length > 1) {
+            const best = element('button', 'btn-secondary', 'Keep best only');
+            best.type = 'button';
+            best.addEventListener('click', () => selectGroupBest(section, group.best));
+            head.append(best);
+        }
+        const grid = element('div', 'group-frames');
+        group.frames.forEach((name) => grid.append(frameCard(byName.get(name), name === group.best, group.frames.length > 1)));
+        section.append(head, grid);
+        $('frames-container').append(section);
     });
+    selectBestOfEach();
     $('expiry-minutes').textContent = data.expires_in_minutes;
     ['selection-bar', 'frames-container', 'actions-section'].forEach((id) => $(id).classList.remove('hidden'));
     updateSelection();
@@ -185,6 +224,7 @@ $('video-input').addEventListener('change', (e) => uploadFile(e.target.files[0])
 $('frames-container').addEventListener('change', updateSelection);
 $('select-all-btn').addEventListener('click', () => selectAll(true));
 $('select-none-btn').addEventListener('click', () => selectAll(false));
+$('select-best-btn').addEventListener('click', selectBestOfEach);
 $('save-btn').addEventListener('click', saveSelected);
 $('discard-btn').addEventListener('click', async () => {
     if (busy || !confirm('Permanently erase all of these frames?')) return;

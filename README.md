@@ -30,6 +30,10 @@ is plain HTTP, so use a trusted network or put an HTTPS proxy in front.
 - Uploads video or JPG/PNG files, or a direct http(s) file URL, up to 500 MB.
 - URLs that point to local or private network addresses are refused.
 - Every 10th frame is analysed; at most 300 frames are saved per video.
+- Frames that look alike and are close in time (within 2 s, at most 15 s per group) are shown as one
+  group. The best frame of each group (most detections, then sharpest) is pre-selected; use
+  **Keep best only** per group or **Best of each group** to reset the choice.
+  Tuning: `GROUP_MAX_DIFF`, `GROUP_MAX_GAP`, `GROUP_MAX_SPAN` in `app.config`.
 - Found frames go to a temporary folder, `previews/<job id>/`, for you to review.
 - **Download selected** moves your choice to `outputs/<job id>/`, downloads it as
   a zip and erases the other frames. **Discard all** erases everything.

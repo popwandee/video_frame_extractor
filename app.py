@@ -39,6 +39,9 @@ app.config.update(
     FRAME_STEP=10,      # analyse every Nth frame
     MAX_FRAMES=300,     # most frames saved per video
     MIN_CONFIDENCE=0.25,
+    GROUP_MAX_DIFF=0.06,   # frames differing less than this (0..1) look alike
+    GROUP_MAX_GAP=2.0,     # seconds between neighbours of one group
+    GROUP_MAX_SPAN=15.0,   # longest stretch of video one group may cover
     PREVIEW_TTL=60 * int(os.environ.get("PREVIEW_TTL_MINUTES", "60")),
 )
 
@@ -118,6 +121,55 @@ def parse_options(data):
             "quality": min(max(quality, 1), 100)}
 
 
+def signature(frame):
+    """Tiny grayscale picture and sharpness score used to compare frames."""
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(gray, (32, 24), interpolation=cv2.INTER_AREA).astype("float32") / 255
+    return small, float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def group_frames(frames, signatures, fps):
+    """Group saved frames that look alike and are close in time.
+
+    frames: dicts in video order with "frame_number" and "box_count".
+    signatures: matching (thumbnail, sharpness) pairs from signature().
+    Returns lists of indexes into frames; each list is one group. A frame joins
+    the current group when it is near the previous frame in time, differs little
+    from it, and the group does not span too long a stretch of video.
+    """
+    rate = fps if fps > 0 else 30.0
+    max_diff, max_gap = app.config["GROUP_MAX_DIFF"], app.config["GROUP_MAX_GAP"]
+    max_span = app.config["GROUP_MAX_SPAN"]
+    groups = []
+    for i, frame in enumerate(frames):
+        if groups:
+            current = groups[-1]
+            prev, first = frames[current[-1]], frames[current[0]]
+            near = (frame["frame_number"] - prev["frame_number"]) / rate <= max_gap
+            short = (frame["frame_number"] - first["frame_number"]) / rate <= max_span
+            alike = float(abs(signatures[i][0] - signatures[current[-1]][0]).mean()) <= max_diff
+            if near and short and alike:
+                current.append(i)
+                continue
+        groups.append([i])
+    return groups
+
+
+def describe_groups(frames, signatures, fps):
+    """Add a group number to every frame and return the groups with their best frame."""
+    result = []
+    for number, members in enumerate(group_frames(frames, signatures, fps), start=1):
+        # best = most detections, then sharpest
+        best = max(members, key=lambda i: (frames[i]["box_count"], signatures[i][1]))
+        for i in members:
+            frames[i]["group"] = number
+        result.append({"id": number, "best": frames[best]["name"],
+                       "frames": [frames[i]["name"] for i in members],
+                       "start": frames[members[0]]["timestamp"],
+                       "end": frames[members[-1]]["timestamp"]})
+    return result
+
+
 def process_video(path, options):
     """Detect objects in the video at path and save matching frames."""
     cap = cv2.VideoCapture(str(path))
@@ -133,7 +185,7 @@ def process_video(path, options):
     params = [cv2.IMWRITE_JPEG_QUALITY, options["quality"]] if suffix == "jpg" else []
     fps = cap.get(cv2.CAP_PROP_FPS)
     names = {index: name for name, index in CLASSES.items()}
-    frames, number, read_any, truncated = [], 0, False, False
+    frames, signatures, number, read_any, truncated = [], [], 0, False, False
 
     try:
         while cap.grab():
@@ -163,6 +215,7 @@ def process_video(path, options):
                 "detected_classes": sorted({names[int(c)] for c in result.boxes.cls}),
                 "box_count": len(result.boxes),
             })
+            signatures.append(signature(frame))
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
@@ -170,6 +223,7 @@ def process_video(path, options):
         cap.release()
         _active_jobs.discard(job_id)
 
+    groups = describe_groups(frames, signatures, fps)
     if not frames:
         out_dir.rmdir()
     else:
@@ -178,7 +232,7 @@ def process_video(path, options):
     if not read_any:
         abort(400, "Could not read this file as a video or image.")
     return {"success": True, "job_id": job_id, "results_count": len(frames),
-            "truncated": truncated, "results": frames,
+            "truncated": truncated, "results": frames, "groups": groups,
             "expires_in_minutes": app.config["PREVIEW_TTL"] // 60}
 
 

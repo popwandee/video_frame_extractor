@@ -39,11 +39,11 @@ class AppTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.client = webapp.app.test_client()
 
-    def video(self, frames=25):
+    def video(self, frames=25, shade=lambda n: 0):
         path = self.dir / "in.avi"
         writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (64, 48))
-        for _ in range(frames):
-            writer.write(np.zeros((48, 64, 3), np.uint8))
+        for n in range(frames):
+            writer.write(np.full((48, 64, 3), shade(n), np.uint8))
         writer.release()
         return path.read_bytes()
 
@@ -59,6 +59,35 @@ class AppTest(unittest.TestCase):
         with self.client.get(body["results"][0]["url"]) as image:
             self.assertEqual(image.status_code, 200)
         self.assertEqual(list((self.dir / "uploads").iterdir()), [])
+
+    def test_similar_frames_close_in_time_form_one_group(self):
+        body = self.upload().get_json()  # every frame is the same picture
+        self.assertEqual(len(body["groups"]), 1)
+        group = body["groups"][0]
+        self.assertEqual(group["frames"], [f["name"] for f in body["results"]])
+        self.assertIn(group["best"], group["frames"])
+        self.assertEqual({f["group"] for f in body["results"]}, {1})
+
+    def test_different_pictures_form_separate_groups(self):
+        data = self.video(25, shade=lambda n: 255 if n >= 15 else 0)  # scene changes at frame 16
+        body = self.upload(data).get_json()
+        self.assertEqual([g["frames"] for g in body["groups"]],
+                         [["frame_000001.png", "frame_000011.png"], ["frame_000021.png"]])
+        self.assertEqual([f["group"] for f in body["results"]], [1, 1, 2])
+
+    def test_groups_split_when_far_apart_in_time(self):
+        pic = (np.zeros((24, 32), "float32"), 1.0)
+        frames = [{"frame_number": n, "box_count": 1} for n in (1, 11, 91)]
+        with mock.patch.dict(webapp.app.config, GROUP_MAX_GAP=2.0):
+            groups = webapp.group_frames(frames, [pic] * 3, fps=10)  # 1s, then 8s gap
+        self.assertEqual(groups, [[0, 1], [2]])
+
+    def test_best_frame_has_most_detections_then_sharpness(self):
+        pic = np.zeros((24, 32), "float32")
+        frames = [{"frame_number": n, "box_count": c, "name": f"f{n}", "timestamp": n / 10}
+                  for n, c in ((1, 1), (11, 3), (21, 3))]
+        groups = webapp.describe_groups(frames, [(pic, 5.0), (pic, 1.0), (pic, 9.0)], fps=10)
+        self.assertEqual(groups[0]["best"], "f21")
 
     def test_keep_selected_erases_the_rest(self):
         job = self.upload().get_json()["job_id"]
