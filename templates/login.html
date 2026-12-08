@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in - Video Frame Extractor</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=7">
+</head>
+<body class="landing">
+    <div class="container landing-container">
+        <header class="landing-hero">
+            <h1>🎥 Video Frame Extractor</h1>
+            <p>Find the frames of a video that contain cars or airplanes, pick the best ones and throw the rest away.</p>
+        </header>
+
+        <div class="landing-grid">
+            <section class="landing-features">
+                <h2>What it does</h2>
+                <ul>
+                    <li>🔍 Detects cars and airplanes with YOLOv8</li>
+                    <li>🗂️ Groups similar frames that are close in time</li>
+                    <li>★ Pre-selects the best frame of each group</li>
+                    <li>🧹 Erases everything you do not keep to save disk space</li>
+                    <li>📥 Works with uploaded files and direct video links</li>
+                </ul>
+            </section>
+
+            <section class="login-card">
+                <h2>Sign in</h2>
+                <form method="post" action="/login" class="settings-form">
+                    <label>Password
+                        <input type="password" name="password" autocomplete="current-password" autofocus required>
+                    </label>
+                    {% if error %}<p class="settings-note bad" role="alert">{{ error }}</p>{% endif %}
+                    <button type="submit" class="btn-primary">Sign in</button>
+                </form>
+            </section>
+        </div>
+
+        <footer>
+            <p>YOLOv8 • Detects cars and airplanes automatically</p>
+        </footer>
+    </div>
+</body>
+</html>

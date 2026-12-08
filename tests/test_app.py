@@ -162,8 +162,51 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.client.get("/").status_code, 200)
         response = self.client.post("/settings/password", json={"current": "", "new": "first-password"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.get("/").status_code, 401)
-        self.assertEqual(self.client.get("/", auth=("u", "first-password")).status_code, 200)
+        self.assertEqual(self.client.get("/").status_code, 200)  # this browser stays signed in
+        stranger = webapp.app.test_client()
+        self.assertEqual(stranger.get("/").status_code, 401)
+        self.assertEqual(stranger.get("/", auth=("u", "first-password")).status_code, 200)
+
+    def test_login_page_session_and_logout(self):
+        webapp.app.config["PASSWORD"] = "secret-pass"
+        html = {"Accept": "text/html"}
+        response = self.client.get("/", headers=html)  # a browser is sent to the landing page
+        self.assertEqual((response.status_code, response.location), (302, "/login"))
+        self.assertEqual(self.client.get("/").status_code, 401)  # other clients get JSON
+        self.assertEqual(self.client.get("/login").status_code, 200)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+        self.assertEqual(self.client.get("/static/css/style.css").status_code, 200)
+
+        with mock.patch.object(webapp.time, "sleep"):
+            bad = self.client.post("/login", data={"password": "nope"})
+        self.assertEqual(bad.status_code, 401)
+        self.assertIn("Wrong password", bad.get_data(as_text=True))
+        self.assertEqual(self.client.get("/", headers=html).status_code, 302)
+
+        good = self.client.post("/login", data={"password": "secret-pass"})
+        self.assertEqual((good.status_code, good.location), (302, "/"))
+        page = self.client.get("/", headers=html)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('id="logout-btn"', page.get_data(as_text=True))
+        self.assertEqual(self.client.get("/login").status_code, 302)  # already signed in
+
+        self.assertEqual(self.client.post("/logout").status_code, 302)
+        self.assertEqual(self.client.get("/", headers=html).status_code, 302)
+        self.assertEqual(self.client.post("/jobs/" + "0" * 32 + "/discard").status_code, 401)
+
+    def test_changing_password_ends_other_sessions(self):
+        webapp.app.config["PASSWORD"] = "secret-pass"
+        mine, other = webapp.app.test_client(), webapp.app.test_client()
+        for client in (mine, other):
+            client.post("/login", data={"password": "secret-pass"})
+        response = mine.post("/settings/password", json={"current": "secret-pass", "new": "another-pass"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mine.get("/").status_code, 200)   # stays signed in
+        self.assertEqual(other.get("/").status_code, 401)  # must sign in again
+
+    def test_no_login_without_password(self):
+        self.assertEqual(self.client.get("/login").status_code, 302)
+        self.assertNotIn("logout-btn", self.client.get("/").get_data(as_text=True))
 
     def test_page_has_tabs(self):
         page = self.client.get("/").get_data(as_text=True)

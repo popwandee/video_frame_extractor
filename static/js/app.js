@@ -31,6 +31,7 @@ async function submit(path, init, message) {
     try {
         const response = await fetch(path, init);
         const body = await response.json().catch(() => ({}));
+        if (response.status === 401) return location.assign('/login');
         if (!response.ok) throw new Error(body.error || `Request failed (HTTP ${response.status}).`);
         displayResults(body);
     } catch (error) {
@@ -181,6 +182,7 @@ async function saveSelected() {
             body: JSON.stringify({ files }),
         });
         const body = await response.json().catch(() => ({}));
+        if (response.status === 401) return location.assign('/login');
         if (!response.ok) throw new Error(body.error || `Request failed (HTTP ${response.status}).`);
         jobId = null;
         hidePreview();
@@ -332,11 +334,10 @@ $('password-form').addEventListener('submit', async (e) => {
             body: JSON.stringify({ current: $('current-password').value, new: next }),
         });
         const body = await response.json().catch(() => ({}));
+        if (response.status === 401) return location.assign('/login');
         if (!response.ok) throw new Error(body.error || `Request failed (HTTP ${response.status}).`);
         $('password-form').reset();
-        passwordMessage('Password changed. Signing you in again...', true);
-        // the browser still holds the old password, so it asks for the new one
-        setTimeout(() => location.reload(), 1500);
+        passwordMessage('Password changed.', true);
     } catch (error) {
         passwordMessage(error.message, false);
     } finally {

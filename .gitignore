@@ -13,3 +13,4 @@ previews/
 app.pid
 password.json
 password.tmp
+secret_key

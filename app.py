@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -19,7 +20,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import cv2
-from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
+from flask import (Flask, abort, jsonify, redirect, render_template, request, send_file,
+                   send_from_directory, session)
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
@@ -47,6 +50,10 @@ app.config.update(
     GROUP_MAX_DIFF=0.06,   # frames differing less than this (0..1) look alike
     GROUP_MAX_GAP=2.0,     # seconds between neighbours of one group
     GROUP_MAX_SPAN=15.0,   # longest stretch of video one group may cover
+    SESSION_COOKIE_NAME="vfe_session",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=7 * 24 * 3600,
     PREVIEW_TTL=60 * int(os.environ.get("PREVIEW_TTL_MINUTES", "60")),
 )
 
@@ -134,6 +141,47 @@ def password_matches(candidate):
         _verified.add(key)
         return True
     return False
+
+
+def auth_stamp():
+    """Changes whenever the password changes, which ends every older login."""
+    return hashlib.sha256((stored_hash() or app.config["PASSWORD"]).encode()).hexdigest()[:32]
+
+
+def secret_key():
+    """Key that signs login cookies: SECRET_KEY, or one generated and kept in DATA_DIR."""
+    configured = os.environ.get("SECRET_KEY")
+    if configured:
+        return configured
+    path = app.config["DATA_DIR"] / "secret_key"
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_hex(32)
+    path.write_text(key, encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+    return key
+
+
+class LazyKeySessions(SecureCookieSessionInterface):
+    """Loads the signing key when the first request needs it, not at import time."""
+
+    def open_session(self, app, request):
+        if not app.secret_key:
+            app.secret_key = secret_key()
+        return super().open_session(app, request)
+
+
+app.session_interface = LazyKeySessions()
+
+
+def logged_in():
+    return session.get("stamp") == auth_stamp()
 
 
 def save_password(new):
@@ -292,16 +340,25 @@ def process_and_remove(path, options):
         path.unlink(missing_ok=True)
 
 
+PUBLIC_PATHS = {"/login", "/health"}
+
+
 @app.before_request
 def protect():
-    if password_required():
-        auth = request.authorization
-        if not auth or not password_matches(auth.password or ""):
-            return "Authentication required", 401, {"WWW-Authenticate": 'Basic realm="frames"'}
     # stop other websites from posting to this app through the user's browser
     origin = request.headers.get("Origin")
     if request.method == "POST" and origin and urlsplit(origin).netloc != request.host:
         abort(403, "Cross-site request refused.")
+    if not password_required() or request.path in PUBLIC_PATHS or request.path.startswith("/static/"):
+        return None
+    auth = request.authorization  # scripts such as curl may still send the password directly
+    if auth and password_matches(auth.password or ""):
+        return None
+    if not auth and logged_in():
+        return None
+    if not auth and request.method == "GET" and "text/html" in request.headers.get("Accept", ""):
+        return redirect("/login")
+    return jsonify({"error": "Authentication required"}), 401
 
 
 @app.errorhandler(HTTPException)
@@ -313,6 +370,31 @@ def json_error(error):
 def index():
     return render_template("index.html", has_password=password_required(),
                            min_password=MIN_PASSWORD_LENGTH)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not password_required():
+        return redirect("/")
+    if logged_in():
+        return redirect("/")
+    error = ""
+    if request.method == "POST":
+        candidate = request.form.get("password", "")
+        if password_matches(candidate):
+            session.clear()
+            session.permanent = True
+            session["stamp"] = auth_stamp()
+            return redirect("/")
+        time.sleep(1)  # slow down guessing
+        error = "Wrong password."
+    return render_template("login.html", error=error), 401 if error else 200
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect("/login")
 
 
 @app.route("/settings/password", methods=["POST"])
@@ -333,6 +415,7 @@ def change_password():
         if new == current:
             abort(400, "The new password must differ from the current one.")
         save_password(new)
+        session["stamp"] = auth_stamp()  # keep this browser signed in; others must log in again
     return jsonify({"success": True})
 
 
