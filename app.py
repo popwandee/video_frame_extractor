@@ -197,6 +197,18 @@ def save_password(new):
     _verified.clear()
 
 
+def read_meta(directory):
+    try:
+        data = json.loads((directory / "meta.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_meta(directory, data):
+    (directory / "meta.json").write_text(json.dumps(data), encoding="utf-8")
+
+
 def extension(filename):
     return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
@@ -267,7 +279,7 @@ def describe_groups(frames, signatures, fps):
     return result
 
 
-def process_video(path, options):
+def process_video(path, options, source=""):
     """Detect objects in the video at path and save matching frames."""
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
@@ -324,6 +336,9 @@ def process_video(path, options):
     if not frames:
         out_dir.rmdir()
     else:
+        write_meta(out_dir, {"source": source, "created": time.time(), "frames": {
+            f["name"]: {k: f[k] for k in ("frame_number", "timestamp", "detected_classes", "group")}
+            for f in frames}})
         os.utime(out_dir)  # the preview period starts now
 
     if not read_any:
@@ -333,9 +348,9 @@ def process_video(path, options):
             "expires_in_minutes": app.config["PREVIEW_TTL"] // 60}
 
 
-def process_and_remove(path, options):
+def process_and_remove(path, options, source=""):
     try:
-        return jsonify(process_video(path, options))
+        return jsonify(process_video(path, options, source))
     finally:
         path.unlink(missing_ok=True)
 
@@ -431,7 +446,7 @@ def upload_video():
     stem = secure_filename(file.filename.rsplit(".", 1)[0])[:50]
     path = upload_dir() / f"{uuid.uuid4().hex}_{stem}.{ext}"
     file.save(path)
-    return process_and_remove(path, options)
+    return process_and_remove(path, options, secure_filename(file.filename)[:120])
 
 
 @app.route("/process-url", methods=["POST"])
@@ -447,7 +462,8 @@ def process_url():
         download(url, path, MAX_BYTES)
     except FetchError as e:
         abort(400, str(e))
-    return process_and_remove(path, options)
+    parts = urlsplit(url)  # no query string: it can carry secrets
+    return process_and_remove(path, options, f"{parts.netloc}{parts.path}"[:120])
 
 
 @app.route("/previews/<job_id>/<filename>")
@@ -471,8 +487,11 @@ def keep_frames(job_id):
         if not all((preview / n).is_file() for n in names):
             abort(400, "A selected frame no longer exists.")
         kept.mkdir(parents=True, exist_ok=True)
+        meta = read_meta(preview)
         for name in set(names):
             (preview / name).replace(kept / name)
+        meta["frames"] = {n: v for n, v in meta.get("frames", {}).items() if n in set(names)}
+        write_meta(kept, meta)
         shutil.rmtree(preview)
     return jsonify({"success": True, "kept": len(set(names)),
                     "download_url": f"/download-all/{job_id}"})
@@ -483,6 +502,67 @@ def discard_frames(job_id):
     with _files_lock:
         shutil.rmtree(job_dir("previews", job_id), ignore_errors=True)
     return jsonify({"success": True})
+
+
+def saved_frames(directory):
+    return sorted(p for p in directory.glob("frame_*") if FRAME_NAME.fullmatch(p.name))         if directory.is_dir() else []
+
+
+@app.route("/library")
+def library():
+    """The frames kept so far, newest batch first."""
+    jobs, root = [], app.config["DATA_DIR"] / "outputs"
+    with _files_lock:
+        for directory in (root.glob("*") if root.is_dir() else []):
+            files = saved_frames(directory)
+            if not JOB_ID.fullmatch(directory.name) or not files:
+                continue
+            meta, details = read_meta(directory), read_meta(directory).get("frames", {})
+            frames = []
+            for path in files:
+                info = details.get(path.name, {})
+                frames.append({"name": path.name, "url": f"/outputs/{directory.name}/{path.name}",
+                               "size": path.stat().st_size,
+                               "frame_number": info.get("frame_number"),
+                               "timestamp": info.get("timestamp"),
+                               "detected_classes": info.get("detected_classes", [])})
+            jobs.append({"job_id": directory.name, "source": meta.get("source") or "Unknown source",
+                         "created": meta.get("created") or directory.stat().st_mtime,
+                         "count": len(frames), "size": sum(f["size"] for f in frames),
+                         "frames": frames, "download_url": f"/download-all/{directory.name}"})
+    jobs.sort(key=lambda job: job["created"], reverse=True)
+    return jsonify({"jobs": jobs, "total_frames": sum(j["count"] for j in jobs),
+                    "total_bytes": sum(j["size"] for j in jobs)})
+
+
+@app.route("/outputs/<job_id>/<filename>")
+def saved_file(job_id, filename):
+    if not FRAME_NAME.fullmatch(filename):
+        abort(404)
+    return send_from_directory(job_dir("outputs", job_id), filename)
+
+
+@app.route("/library/<job_id>/delete", methods=["POST"])
+def delete_saved(job_id):
+    """Erase chosen saved frames, or the whole batch, to free disk space."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    names = data.get("files")
+    if not data.get("all") and (not isinstance(names, list) or not names or not all(
+            isinstance(n, str) and FRAME_NAME.fullmatch(n) for n in names)):
+        abort(400, "Select at least one saved frame.")
+    directory = job_dir("outputs", job_id)
+    with _files_lock:
+        if not directory.is_dir():
+            abort(404, "These saved frames no longer exist.")
+        if data.get("all"):
+            shutil.rmtree(directory, ignore_errors=True)
+        else:
+            for name in set(names):
+                (directory / name).unlink(missing_ok=True)
+            if not saved_frames(directory):
+                shutil.rmtree(directory, ignore_errors=True)
+    return jsonify({"success": True, "remaining": len(saved_frames(directory))})
 
 
 @app.route("/download-all/<job_id>")

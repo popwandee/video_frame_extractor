@@ -96,7 +96,7 @@ class AppTest(unittest.TestCase):
         response = self.client.post(f"/jobs/{job}/keep", json={"files": chosen})
         self.assertEqual(response.get_json()["kept"], 2)
         self.assertFalse((self.dir / "previews" / job).exists())
-        self.assertEqual(sorted(p.name for p in (self.dir / "outputs" / job).iterdir()), chosen)
+        self.assertEqual(sorted(p.name for p in (self.dir / "outputs" / job).glob("frame_*")), chosen)
         with self.client.get(response.get_json()["download_url"]) as archive:
             self.assertEqual(sorted(zipfile.ZipFile(io.BytesIO(archive.data)).namelist()), chosen)
         again = self.client.post(f"/jobs/{job}/keep", json={"files": chosen})
@@ -107,7 +107,7 @@ class AppTest(unittest.TestCase):
         for files in ([], ["../../app.py"], ["frame_000001.png", "frame_999999.png"], "x", [1]):
             response = self.client.post(f"/jobs/{job}/keep", json={"files": files})
             self.assertEqual(response.status_code, 400, files)
-        self.assertEqual(len(list((self.dir / "previews" / job).iterdir())), 3)
+        self.assertEqual(len(list((self.dir / "previews" / job).glob("frame_*"))), 3)
         self.assertFalse((self.dir / "outputs").exists())
 
     def test_discard_and_expiry(self):
@@ -208,9 +208,55 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.client.get("/login").status_code, 302)
         self.assertNotIn("logout-btn", self.client.get("/").get_data(as_text=True))
 
+    def test_saved_frames_can_be_reviewed_and_deleted(self):
+        body = self.upload(name="my clip.avi").get_json()
+        job = body["job_id"]
+        names = [f["name"] for f in body["results"]]
+        self.assertEqual(self.client.get("/library").get_json()["jobs"], [])  # previews are not saved yet
+        self.client.post(f"/jobs/{job}/keep", json={"files": names[:2]})
+
+        library = self.client.get("/library").get_json()
+        self.assertEqual((library["total_frames"], len(library["jobs"])), (2, 1))
+        saved = library["jobs"][0]
+        self.assertEqual(saved["source"], "my_clip.avi")
+        self.assertEqual([f["name"] for f in saved["frames"]], names[:2])
+        self.assertEqual(saved["frames"][0]["frame_number"], 1)
+        self.assertEqual(saved["frames"][0]["detected_classes"], ["car"])
+        self.assertEqual(library["total_bytes"], saved["size"])
+        with self.client.get(saved["frames"][0]["url"]) as image:
+            self.assertEqual(image.status_code, 200)
+
+        bad = self.client.post(f"/library/{job}/delete", json={"files": ["../../app.py"]})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.client.post(f"/library/{job}/delete", json={}).status_code, 400)
+        self.assertEqual(self.client.post(f"/library/{'0' * 32}/delete", json={"all": True}).status_code, 404)
+
+        one = self.client.post(f"/library/{job}/delete", json={"files": names[:1]})
+        self.assertEqual(one.get_json()["remaining"], 1)
+        self.assertFalse((self.dir / "outputs" / job / names[0]).exists())
+        gone = self.client.post(f"/library/{job}/delete", json={"files": names[1:2]})
+        self.assertEqual(gone.get_json()["remaining"], 0)
+        self.assertFalse((self.dir / "outputs" / job).exists())
+        self.assertEqual(self.client.get("/library").get_json()["jobs"], [])
+
+    def test_delete_whole_saved_batch_and_url_source_hides_query(self):
+        with mock.patch.object(webapp, "download", lambda url, path, limit: path.write_bytes(self.video())):
+            job = self.client.post("/process-url", json={"url": "https://host.example/a/v.avi?token=secret"}
+                                   ).get_json()["job_id"]
+        self.client.post(f"/jobs/{job}/keep", json={"files": ["frame_000001.png"]})
+        self.assertEqual(self.client.get("/library").get_json()["jobs"][0]["source"], "host.example/a/v.avi")
+        self.assertEqual(self.client.post(f"/library/{job}/delete", json={"all": True}).status_code, 200)
+        self.assertFalse((self.dir / "outputs" / job).exists())
+
+    def test_saved_files_need_login(self):
+        webapp.app.config["PASSWORD"] = "pw-for-library"
+        for url in ("/library", "/outputs/" + "0" * 32 + "/frame_000001.png"):
+            self.assertEqual(self.client.get(url).status_code, 401, url)
+        self.assertEqual(self.client.post("/library/" + "0" * 32 + "/delete", json={"all": True}).status_code, 401)
+
     def test_page_has_tabs(self):
         page = self.client.get("/").get_data(as_text=True)
-        for tab in ("home", "url", "results", "settings"):
+        for tab in ("home", "url", "results", "saved", "settings"):
             self.assertIn(f'id="tab-{tab}"', page)
         self.assertIn('id="password-form"', page)
 

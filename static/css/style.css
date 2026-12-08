@@ -502,3 +502,11 @@ footer {
 .landing-features h2, .login-card h2 { margin-bottom: 14px; }
 .landing-features ul { list-style: none; display: flex; flex-direction: column; gap: 10px; }
 @media (max-width: 720px) { .landing-grid { grid-template-columns: 1fr; } }
+
+/* Saved frames */
+.library-summary { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; color: #374151; }
+.library-summary button { flex: 0; }
+.library-container { display: flex; flex-direction: column; gap: 20px; }
+.library-job { padding: 16px; border: 1px solid #e5e7eb; border-radius: 12px; background: #f9fafb; margin: 0; }
+.btn-link { white-space: nowrap; color: #1d4ed8; text-decoration: none; font-weight: 600; }
+.btn-secondary.danger { color: #b91c1c; }

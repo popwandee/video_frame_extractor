@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car/Airplane Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=7">
+    <link rel="stylesheet" href="/static/css/style.css?v=8">
 </head>
 <body>
     <div class="container">
@@ -17,6 +17,7 @@
             <button type="button" role="tab" class="tab-btn" data-tab="home" id="tab-btn-home">🏠 Home</button>
             <button type="button" role="tab" class="tab-btn" data-tab="url" id="tab-btn-url">🔗 Video URL</button>
             <button type="button" role="tab" class="tab-btn" data-tab="results" id="tab-btn-results">🖼️ Results</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="saved" id="tab-btn-saved">🗃️ Saved</button>
             <button type="button" role="tab" class="tab-btn" data-tab="settings" id="tab-btn-settings">⚙️ Settings</button>
             {% if has_password %}
             <form method="post" action="/logout" class="logout-form">
@@ -91,11 +92,24 @@
                     <div id="frames-container" class="frames-container hidden"></div>
 
                     <p id="saved-message" class="hidden">
-                        Saved. <a id="download-again" href="#">Download again</a>
+                        Saved. <a id="download-again" href="#">Download again</a> · <a href="#saved">Open the Saved tab</a>
                     </p>
                 </section>
                 <section id="results-empty" class="results-empty">
                     <p>No results yet. Upload a video on the Home tab or process a URL.</p>
+                </section>
+            </div>
+
+            <!-- Saved frames -->
+            <div class="tab-panel" id="tab-saved" role="tabpanel" aria-labelledby="tab-btn-saved">
+                <section>
+                    <h2>Saved frames</h2>
+                    <div class="library-summary">
+                        <span id="library-summary">Loading...</span>
+                        <button type="button" id="library-refresh" class="btn-secondary">Refresh</button>
+                    </div>
+                    <p id="library-empty" class="results-empty hidden">Nothing saved yet. Keep frames from the Results tab and they will appear here.</p>
+                    <div id="library-container" class="library-container"></div>
                 </section>
             </div>
 
@@ -161,6 +175,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=7"></script>
+    <script src="/static/js/app.js?v=8"></script>
 </body>
 </html>

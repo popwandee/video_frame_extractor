@@ -242,7 +242,7 @@ window.addEventListener('beforeunload', (e) => { if (jobId) e.preventDefault(); 
 
 
 // ---- Tabs ----
-const TABS = ['home', 'url', 'results', 'settings'];
+const TABS = ['home', 'url', 'results', 'saved', 'settings'];
 let currentTab = 'home';
 
 function showTab(name, updateHash = true) {
@@ -257,6 +257,7 @@ function showTab(name, updateHash = true) {
         button.setAttribute('aria-selected', active);
         button.tabIndex = active ? 0 : -1;
     });
+    if (name === 'saved') loadLibrary();
     if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
 
@@ -348,3 +349,105 @@ $('password-form').addEventListener('submit', async (e) => {
 loadSettings();
 showSubtab('user');
 showTab(location.hash.slice(1) === 'results' ? 'home' : location.hash.slice(1), false);
+
+
+// ---- Saved frames ----
+function formatBytes(bytes) {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+async function loadLibrary() {
+    try {
+        const response = await fetch('/library');
+        if (response.status === 401) return location.assign('/login');
+        if (!response.ok) throw new Error(`Request failed (HTTP ${response.status}).`);
+        renderLibrary(await response.json());
+    } catch (error) {
+        showError(error.message);
+    }
+}
+
+function renderLibrary(data) {
+    const container = $('library-container');
+    container.replaceChildren();
+    $('library-empty').classList.toggle('hidden', data.jobs.length > 0);
+    $('library-summary').textContent = data.jobs.length
+        ? `${data.total_frames} saved frames in ${data.jobs.length} batch${data.jobs.length > 1 ? 'es' : ''} · ${formatBytes(data.total_bytes)} on disk`
+        : 'No saved frames';
+    data.jobs.forEach((job) => container.append(libraryJob(job)));
+}
+
+function libraryJob(job) {
+    const section = element('section', 'library-job');
+    const head = element('div', 'group-head');
+    head.append(element('strong', '', job.source),
+        element('span', '', `${new Date(job.created * 1000).toLocaleString()} · ${job.count} frame${job.count > 1 ? 's' : ''} · ${formatBytes(job.size)}`));
+    const zip = element('a', 'btn-link', '⬇️ Download all (zip)');
+    zip.href = job.download_url;
+    const removeSelected = element('button', 'btn-secondary', 'Delete selected');
+    removeSelected.type = 'button';
+    const removeAll = element('button', 'btn-secondary danger', 'Delete batch');
+    removeAll.type = 'button';
+    head.append(zip, removeSelected, removeAll);
+
+    const grid = element('div', 'group-frames');
+    job.frames.forEach((frame) => {
+        const card = element('div', 'frame-card');
+        const choose = element('label', 'frame-choose');
+        const box = element('input', 'frame-select');
+        box.type = 'checkbox';
+        box.value = frame.name;
+        box.addEventListener('change', () => card.classList.toggle('selected', box.checked));
+        const image = element('img', 'frame-image');
+        image.src = frame.url;
+        image.alt = frame.name;
+        image.loading = 'lazy';
+        choose.append(box, image);
+        const info = element('div', 'frame-info');
+        const label = frame.frame_number
+            ? `Frame #${frame.frame_number} · ${Number(frame.timestamp).toFixed(2)}s` : frame.name;
+        info.append(element('div', 'frame-number', `${label} · ${formatBytes(frame.size)}`));
+        const badges = element('div', 'frame-classes');
+        (frame.detected_classes || []).forEach((name) => badges.append(element('span', 'class-badge', name)));
+        const view = element('a', '', 'View full size');
+        view.href = frame.url;
+        view.target = '_blank';
+        const save = element('a', '', ' · Download');
+        save.href = frame.url;
+        save.download = frame.name;
+        info.append(badges, view, save);
+        card.append(choose, info);
+        grid.append(card);
+    });
+
+    removeSelected.addEventListener('click', () => {
+        const files = [...grid.querySelectorAll('.frame-select:checked')].map((b) => b.value);
+        if (!files.length) return showError('Tick the saved frames you want to delete.');
+        if (confirm(`Permanently erase ${files.length} saved frame(s)?`)) deleteSaved(job.job_id, { files });
+    });
+    removeAll.addEventListener('click', () => {
+        if (confirm(`Permanently erase all ${job.count} frames of ${job.source}?`)) deleteSaved(job.job_id, { all: true });
+    });
+    section.append(head, grid);
+    return section;
+}
+
+async function deleteSaved(id, payload) {
+    $('error-section').classList.add('hidden');
+    try {
+        const response = await fetch(`/library/${id}/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (response.status === 401) return location.assign('/login');
+        if (!response.ok) throw new Error(body.error || `Request failed (HTTP ${response.status}).`);
+    } catch (error) {
+        showError(error.message);
+    }
+    loadLibrary();
+}
+
+$('library-refresh').addEventListener('click', loadLibrary);
