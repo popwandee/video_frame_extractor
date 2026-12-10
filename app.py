@@ -1,6 +1,6 @@
 """
 Video Frame Extractor: saves the frames of a video in which YOLOv8 detects
-cars or airplanes.
+cars or airplanes, or in which a license plate model finds license plates.
 """
 
 import hashlib
@@ -32,6 +32,12 @@ from fetch import FetchError, download
 BASE_DIR = Path(__file__).resolve().parent
 ALLOWED_EXTENSIONS = {"mp4", "avi", "mov", "mkv", "webm", "flv", "m4v", "wmv", "jpg", "jpeg", "png"}
 CLASSES = {"car": 2, "airplane": 4}  # COCO class indices
+VEHICLE_CLASSES = [2, 5, 7]          # COCO car, bus, truck: drawn around plates
+METHODS = ("objects", "plate")
+# Results of each method live in their own folders.
+AREAS = {"objects": {"previews": "previews", "outputs": "outputs"},
+         "plate": {"previews": "plate_previews", "outputs": "plate_outputs"}}
+PLATE_COLOR, VEHICLE_COLOR = (0, 0, 255), (0, 200, 0)  # BGR: red plate, green vehicle
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 FRAME_NAME = re.compile(r"frame_\d{6,}\.(png|jpg)")
 MAX_BYTES = 500 * 1024 * 1024
@@ -43,6 +49,7 @@ app.config.update(
     MAX_CONTENT_LENGTH=MAX_BYTES,
     DATA_DIR=Path(os.environ.get("DATA_DIR", BASE_DIR)),
     MODEL_PATH=os.environ.get("YOLO_MODEL_PATH", str(BASE_DIR / "models" / "yolov8n.pt")),
+    PLATE_MODEL_PATH=os.environ.get("PLATE_MODEL_PATH", str(BASE_DIR / "models" / "license_plate.pt")),
     PASSWORD=os.environ.get("APP_PASSWORD", ""),
     FRAME_STEP=10,      # analyse every Nth frame
     MAX_FRAMES=300,     # most frames saved per video
@@ -58,6 +65,7 @@ app.config.update(
 )
 
 _model = None
+_plate_model = None
 _model_lock = threading.Lock()  # one inference at a time
 _active_jobs = set()            # being processed, so never expired
 _files_lock = threading.Lock()  # guards keeping, discarding and expiry
@@ -75,24 +83,52 @@ def get_model():
     return _model
 
 
+def get_plate_model():
+    """License plate detector. Its weights must be supplied (PLATE_MODEL_PATH)."""
+    global _plate_model
+    if _plate_model is None:
+        path = Path(app.config["PLATE_MODEL_PATH"])
+        if not path.is_file():
+            abort(400, f"License plate model not found. Put YOLO license plate weights at {path} "
+                       "or set PLATE_MODEL_PATH.")
+        from ultralytics import YOLO
+
+        _plate_model = YOLO(str(path))
+    return _plate_model
+
+
 def upload_dir():
     path = app.config["DATA_DIR"] / "uploads"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def job_dir(area, job_id):
-    """Folder of one job: temporary "previews" or kept "outputs"."""
+def job_dir(area, job_id, method=None):
+    """Folder of one job: temporary "previews" or kept "outputs".
+
+    Without a method the job is looked up in every method's folders.
+    """
     if not JOB_ID.fullmatch(job_id):
         abort(404)
-    return app.config["DATA_DIR"] / area / job_id
+    if method is None:
+        method = job_method(area, job_id)
+    return app.config["DATA_DIR"] / AREAS[method][area] / job_id
+
+
+def job_method(area, job_id):
+    """Method of an existing job, found by where its folder is; "objects" if none."""
+    for method in METHODS:
+        if (app.config["DATA_DIR"] / AREAS[method][area] / job_id).is_dir():
+            return method
+    return "objects"
 
 
 def remove_expired():
     """Delete previews and leftover uploads that nobody came back for."""
     limit = time.time() - app.config["PREVIEW_TTL"]
     with _files_lock:
-        for area in ("previews", "uploads"):
+        areas = ["uploads"] + [AREAS[m]["previews"] for m in METHODS]
+        for area in areas:
             for path in (app.config["DATA_DIR"] / area).glob("*"):
                 if path.name in _active_jobs or path.stat().st_mtime > limit:
                     continue
@@ -215,9 +251,14 @@ def extension(filename):
 
 def parse_options(data):
     """Validate the settings shared by uploads and URLs."""
+    method = data.get("method", "objects")
+    if method not in METHODS:
+        abort(400, "Method must be objects or plate.")
     names = data.get("classes", ",".join(CLASSES))
     names = [n for n in str(names).split(",") if n]
-    if not names or any(n not in CLASSES for n in names):
+    if method == "plate":
+        names = []
+    elif not names or any(n not in CLASSES for n in names):
         abort(400, "Choose cars, airplanes or both.")
     output_format = data.get("format", "png")
     if output_format not in ("png", "jpeg"):
@@ -226,7 +267,7 @@ def parse_options(data):
         quality = int(data.get("quality", 85))
     except (TypeError, ValueError):
         abort(400, "Quality must be a number.")
-    return {"classes": [CLASSES[n] for n in names], "format": output_format,
+    return {"method": method, "classes": [CLASSES[n] for n in names], "format": output_format,
             "quality": min(max(quality, 1), 100)}
 
 
@@ -279,6 +320,56 @@ def describe_groups(frames, signatures, fps):
     return result
 
 
+def detections(result):
+    """(x1, y1, x2, y2, confidence, class index) for each box of a YOLO result."""
+    boxes = result.boxes
+    return [(*[float(v) for v in xyxy], float(conf), int(cls))
+            for xyxy, conf, cls in zip(boxes.xyxy, boxes.conf, boxes.cls)]
+
+
+def draw_boxes(frame, items, color, label):
+    height, width = frame.shape[:2]
+    thickness = max(2, round(max(height, width) / 400))
+    scale = max(0.5, max(height, width) / 1600)
+    for x1, y1, x2, y2, conf, _ in items:
+        p1, p2 = (int(x1), int(y1)), (int(x2), int(y2))
+        cv2.rectangle(frame, p1, p2, color, thickness)
+        text = f"{label} {conf:.2f}"
+        (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
+        top = max(p1[1] - th - base, 0)
+        cv2.rectangle(frame, (p1[0], top), (p1[0] + tw, top + th + base), color, -1)
+        cv2.putText(frame, text, (p1[0], top + th), cv2.FONT_HERSHEY_SIMPLEX, scale,
+                    (255, 255, 255), 1, cv2.LINE_AA)
+
+
+def detect_frame(frame, options):
+    """Run the chosen method on one frame.
+
+    Returns None when nothing was found, otherwise (image to save, class names, box count).
+    "objects" saves the frame as it is; "plate" saves it with boxes drawn around the
+    license plates and the vehicles.
+    """
+    min_conf = app.config["MIN_CONFIDENCE"]
+    if options["method"] == "plate":
+        with _model_lock:
+            plates = detections(get_plate_model()(frame, verbose=False, conf=min_conf)[0])
+            if not plates:
+                return None
+            vehicles = detections(get_model()(frame, verbose=False, classes=VEHICLE_CLASSES,
+                                              conf=min_conf)[0])
+        image = frame.copy()
+        draw_boxes(image, vehicles, VEHICLE_COLOR, "vehicle")
+        draw_boxes(image, plates, PLATE_COLOR, "plate")
+        found = ["license_plate"] + (["vehicle"] if vehicles else [])
+        return image, found, len(plates)
+    names = {index: name for name, index in CLASSES.items()}
+    with _model_lock:
+        result = get_model()(frame, verbose=False, classes=options["classes"], conf=min_conf)[0]
+    if not len(result.boxes):
+        return None
+    return frame, sorted({names[int(c)] for c in result.boxes.cls}), len(result.boxes)
+
+
 def process_video(path, options, source=""):
     """Detect objects in the video at path and save matching frames."""
     cap = cv2.VideoCapture(str(path))
@@ -287,13 +378,13 @@ def process_video(path, options, source=""):
 
     remove_expired()
     job_id = uuid.uuid4().hex
-    out_dir = job_dir("previews", job_id)
+    method = options["method"]
+    out_dir = job_dir("previews", job_id, method)
     _active_jobs.add(job_id)
     out_dir.mkdir(parents=True)
     suffix = "jpg" if options["format"] == "jpeg" else "png"
     params = [cv2.IMWRITE_JPEG_QUALITY, options["quality"]] if suffix == "jpg" else []
     fps = cap.get(cv2.CAP_PROP_FPS)
-    names = {index: name for name, index in CLASSES.items()}
     frames, signatures, number, read_any, truncated = [], [], 0, False, False
 
     try:
@@ -305,24 +396,23 @@ def process_video(path, options, source=""):
             if not ok:
                 continue
             read_any = True
-            with _model_lock:
-                result = get_model()(frame, verbose=False, classes=options["classes"],
-                                     conf=app.config["MIN_CONFIDENCE"])[0]
-            if not len(result.boxes):
+            found = detect_frame(frame, options)
+            if not found:
                 continue
+            image, classes, box_count = found
             if len(frames) >= app.config["MAX_FRAMES"]:
                 truncated = True
                 break
             filename = f"frame_{number:06d}.{suffix}"
-            if not cv2.imwrite(str(out_dir / filename), frame, params):
+            if not cv2.imwrite(str(out_dir / filename), image, params):
                 raise OSError(f"could not write {filename}")
             frames.append({
                 "frame_number": number,
                 "timestamp": (number - 1) / fps if fps > 0 else 0,
                 "name": filename,
                 "url": f"/previews/{job_id}/{filename}",
-                "detected_classes": sorted({names[int(c)] for c in result.boxes.cls}),
-                "box_count": len(result.boxes),
+                "detected_classes": classes,
+                "box_count": box_count,
             })
             signatures.append(signature(frame))
     except BaseException:
@@ -336,14 +426,14 @@ def process_video(path, options, source=""):
     if not frames:
         out_dir.rmdir()
     else:
-        write_meta(out_dir, {"source": source, "created": time.time(), "frames": {
+        write_meta(out_dir, {"source": source, "created": time.time(), "method": method, "frames": {
             f["name"]: {k: f[k] for k in ("frame_number", "timestamp", "detected_classes", "group")}
             for f in frames}})
         os.utime(out_dir)  # the preview period starts now
 
     if not read_any:
         abort(400, "Could not read this file as a video or image.")
-    return {"success": True, "job_id": job_id, "results_count": len(frames),
+    return {"success": True, "job_id": job_id, "method": method, "results_count": len(frames),
             "truncated": truncated, "results": frames, "groups": groups,
             "expires_in_minutes": app.config["PREVIEW_TTL"] // 60}
 
@@ -479,7 +569,8 @@ def keep_frames(job_id):
     if not isinstance(names, list) or not names or not all(
             isinstance(n, str) and FRAME_NAME.fullmatch(n) for n in names):
         abort(400, "Select at least one frame.")
-    preview, kept = job_dir("previews", job_id), job_dir("outputs", job_id)
+    method = job_method("previews", job_id)
+    preview, kept = job_dir("previews", job_id, method), job_dir("outputs", job_id, method)
     with _files_lock:
         if not preview.is_dir():
             abort(404, "This preview has expired or was already saved.")
@@ -511,9 +602,11 @@ def saved_frames(directory):
 @app.route("/library")
 def library():
     """The frames kept so far, newest batch first."""
-    jobs, root = [], app.config["DATA_DIR"] / "outputs"
+    jobs = []
     with _files_lock:
-        for directory in (root.glob("*") if root.is_dir() else []):
+        found = [(m, d) for m in METHODS
+                 for d in (app.config["DATA_DIR"] / AREAS[m]["outputs"]).glob("*")]
+        for method, directory in found:
             files = saved_frames(directory)
             if not JOB_ID.fullmatch(directory.name) or not files:
                 continue
@@ -526,7 +619,7 @@ def library():
                                "frame_number": info.get("frame_number"),
                                "timestamp": info.get("timestamp"),
                                "detected_classes": info.get("detected_classes", [])})
-            jobs.append({"job_id": directory.name, "source": meta.get("source") or "Unknown source",
+            jobs.append({"job_id": directory.name, "method": method, "source": meta.get("source") or "Unknown source",
                          "created": meta.get("created") or directory.stat().st_mtime,
                          "count": len(frames), "size": sum(f["size"] for f in frames),
                          "frames": frames, "download_url": f"/download-all/{directory.name}"})

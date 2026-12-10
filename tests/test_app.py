@@ -254,11 +254,58 @@ class AppTest(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 401, url)
         self.assertEqual(self.client.post("/library/" + "0" * 32 + "/delete", json={"all": True}).status_code, 401)
 
+    def plate_models(self):
+        """Fake plate model (one plate) and vehicle model (one car) with real coordinates."""
+        class Boxes(FakeBoxes):
+            def __init__(self, cls):
+                super().__init__([cls])
+                self.xyxy, self.conf = [[10, 10, 40, 30]], [0.9]
+
+        plate = lambda frame, **kw: [SimpleNamespace(boxes=Boxes(0))]
+        car = lambda frame, **kw: [SimpleNamespace(boxes=Boxes(2))]
+        for target, value in (("get_plate_model", lambda: plate), ("get_model", lambda: car)):
+            patcher = mock.patch.object(webapp, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_plate_results_have_boxes_and_their_own_folders(self):
+        self.plate_models()
+        body = self.upload(method="plate").get_json()
+        self.assertEqual(body["method"], "plate")
+        self.assertEqual(body["results"][0]["detected_classes"], ["license_plate", "vehicle"])
+        self.assertTrue((self.dir / "plate_previews" / body["job_id"]).is_dir())
+        self.assertFalse((self.dir / "previews").exists())
+        with self.client.get(body["results"][0]["url"]) as image:
+            frame = cv2.imdecode(np.frombuffer(image.data, np.uint8), cv2.IMREAD_COLOR)
+        self.assertGreater(int(frame[30, 25][2]) - int(frame[30, 25][0]), 150)  # red plate box edge
+        self.assertEqual(frame.shape, (48, 64, 3))                           # full frame
+        keep = self.client.post(f"/jobs/{body['job_id']}/keep",
+                                json={"files": [body["results"][0]["name"]]})
+        self.assertEqual(keep.status_code, 200)
+        self.assertTrue((self.dir / "plate_outputs" / body["job_id"]).is_dir())
+        self.assertFalse((self.dir / "outputs").exists())
+        job = self.client.get("/library").get_json()["jobs"][0]
+        self.assertEqual(job["method"], "plate")
+        self.assertEqual(self.client.get(job["frames"][0]["url"]).status_code, 200)
+        self.assertEqual(self.client.get(job["download_url"]).status_code, 200)
+        self.assertEqual(self.client.post(f"/library/{body['job_id']}/delete",
+                                          json={"all": True}).status_code, 200)
+        self.assertFalse((self.dir / "plate_outputs" / body["job_id"]).exists())
+
+    def test_plate_method_needs_model_weights(self):
+        with mock.patch.dict(webapp.app.config, PLATE_MODEL_PATH=str(self.dir / "none.pt")), \
+                mock.patch.object(webapp, "_plate_model", None):
+            response = self.upload(method="plate")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("license plate model", response.get_json()["error"].lower())
+        self.assertEqual(self.upload(method="bogus").status_code, 400)
+
     def test_page_has_tabs(self):
         page = self.client.get("/").get_data(as_text=True)
         for tab in ("home", "url", "results", "saved", "settings"):
             self.assertIn(f'id="tab-{tab}"', page)
         self.assertIn('id="password-form"', page)
+        self.assertIn('name="method" value="plate"', page)
 
     def test_network_listening_needs_password(self):
         with mock.patch.dict("os.environ", HOST="0.0.0.0"), self.assertRaises(SystemExit):

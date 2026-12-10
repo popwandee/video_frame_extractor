@@ -510,3 +510,8 @@ footer {
 .library-job { padding: 16px; border: 1px solid #e5e7eb; border-radius: 12px; background: #f9fafb; margin: 0; }
 .btn-link { white-space: nowrap; color: #1d4ed8; text-decoration: none; font-weight: 600; }
 .btn-secondary.danger { color: #b91c1c; }
+
+.method-section { margin-bottom: 1.5rem; }
+.method-group { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0.75rem 0; }
+.method-group label { cursor: pointer; }
+.library-method { margin: 1.5rem 0 0.5rem; }

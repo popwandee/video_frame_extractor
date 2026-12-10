@@ -1,6 +1,7 @@
 # Video Frame Extractor
 
-Web app that saves the frames of a video in which YOLOv8 detects cars or airplanes.
+Web app that saves the frames of a video in which YOLOv8 detects cars or airplanes, or in which a
+license plate model finds license plates.
 
 ## Setup
 
@@ -11,6 +12,18 @@ python3 -m venv .venv
 ```
 
 Open http://127.0.0.1:5000. The model (`models/yolov8n.pt`) downloads on first use.
+
+## License plate detection
+
+On the **Home** tab choose the detection method before uploading: cars, airplanes, both, or
+**License plates**. Plate detection needs a YOLO license plate model, which is not bundled:
+put its weights at `models/license_plate.pt` (or set `PLATE_MODEL_PATH`). Without it the app
+answers with an error asking for the file.
+
+- Frames with at least one plate are saved as the **full frame** with a red box around each plate
+  and a green box around each car, bus or truck (`yolov8n.pt` finds the vehicles).
+- Plate results are kept apart from car/airplane results: `plate_previews/<job id>/` while
+  reviewing and `plate_outputs/<job id>/` once kept. The Saved tab lists them in their own section.
 
 ## Access from other machines
 
@@ -42,19 +55,20 @@ is plain HTTP, so use a trusted network or put an HTTPS proxy in front.
 - Uploaded videos are deleted after processing.
 - Processing happens during the request, so long videos take a while.
 
-Environment variables: `HOST`, `PORT`, `APP_PASSWORD`, `DATA_DIR`, `YOLO_MODEL_PATH`, `PREVIEW_TTL_MINUTES`.
+Environment variables: `HOST`, `PORT`, `APP_PASSWORD`, `DATA_DIR`, `YOLO_MODEL_PATH`, `PLATE_MODEL_PATH`, `PREVIEW_TTL_MINUTES`.
 
 ## API
 
-- `POST /upload` (form: `video`, `classes`, `format`, `quality`)
-- `POST /process-url` (JSON: `url`, `classes`, `format`, `quality`)
+- `POST /upload` (form: `video`, `method`, `classes`, `format`, `quality`)
+- `POST /process-url` (JSON: `url`, `method`, `classes`, `format`, `quality`)
 - `GET /previews/<job id>/<file>`
 - `POST /jobs/<job id>/keep` (JSON: `files`, a list of frame names)
 - `POST /jobs/<job id>/discard`
 - `GET /download-all/<job id>` (zip of kept frames)
 - `GET /health`
 
-`classes` is `car`, `airplane` or `car,airplane`.
+`classes` is `car`, `airplane` or `car,airplane`. `method` is `objects` (default) or `plate`;
+with `plate`, `classes` is ignored.
 
 ## Tests
 

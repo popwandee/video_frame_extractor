@@ -5,12 +5,20 @@ let busy = false;
 let jobId = null;  // preview waiting for a decision
 let previousTab = 'home';
 
+const METHOD_NOTES = {
+    plate: 'Saves full frames with boxes around license plates (red) and vehicles (green), kept in a separate folder.',
+};
+
+function chosenMethod() {
+    const radio = document.querySelector('input[name="method"]:checked');
+    return radio ? radio.value : 'car';
+}
+
 function options() {
-    const classes = [];
-    if ($('detect-cars').checked) classes.push('car');
-    if ($('detect-airplanes').checked) classes.push('airplane');
+    const choice = chosenMethod();
     return {
-        classes: classes.join(','),
+        method: choice === 'plate' ? 'plate' : 'objects',
+        classes: choice === 'plate' ? '' : choice,
         format: $('format-select').value,
         quality: $('quality-input').value,
     };
@@ -18,7 +26,6 @@ function options() {
 
 async function submit(path, init, message) {
     if (busy) return;
-    if (!options().classes) return showError('Choose cars, airplanes or both.');
     if (jobId && !confirm('Erase the frames you have not saved yet?')) return;
 
     busy = true;
@@ -293,8 +300,8 @@ const SETTINGS_KEY = 'vfe-detection';
 function loadSettings() {
     try {
         const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-        if (typeof saved.cars === 'boolean') $('detect-cars').checked = saved.cars;
-        if (typeof saved.airplanes === 'boolean') $('detect-airplanes').checked = saved.airplanes;
+        const radio = [...document.querySelectorAll('input[name="method"]')].find((r) => r.value === saved.method);
+        if (radio) radio.checked = true;
         if (['png', 'jpeg'].includes(saved.format)) $('format-select').value = saved.format;
         if (Number.isInteger(saved.quality)) $('quality-input').value = Math.min(Math.max(saved.quality, 1), 100);
     } catch (e) { /* ignore unreadable settings */ }
@@ -303,16 +310,22 @@ function loadSettings() {
 function saveSettings() {
     try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-            cars: $('detect-cars').checked,
-            airplanes: $('detect-airplanes').checked,
+            method: chosenMethod(),
             format: $('format-select').value,
             quality: parseInt($('quality-input').value, 10) || 85,
         }));
     } catch (e) { /* storage may be blocked */ }
 }
 
-['detect-cars', 'detect-airplanes', 'format-select', 'quality-input'].forEach((id) => {
+['format-select', 'quality-input'].forEach((id) => {
     $(id).addEventListener('change', saveSettings);
+});
+
+function showMethodNote() {
+    $('method-note').textContent = METHOD_NOTES[chosenMethod()] || '';
+}
+document.querySelectorAll('input[name="method"]').forEach((radio) => {
+    radio.addEventListener('change', () => { saveSettings(); showMethodNote(); });
 });
 
 // ---- Change password ----
@@ -347,6 +360,7 @@ $('password-form').addEventListener('submit', async (e) => {
 });
 
 loadSettings();
+showMethodNote();
 showSubtab('user');
 showTab(location.hash.slice(1) === 'results' ? 'home' : location.hash.slice(1), false);
 
@@ -375,7 +389,12 @@ function renderLibrary(data) {
     $('library-summary').textContent = data.jobs.length
         ? `${data.total_frames} saved frames in ${data.jobs.length} batch${data.jobs.length > 1 ? 'es' : ''} · ${formatBytes(data.total_bytes)} on disk`
         : 'No saved frames';
-    data.jobs.forEach((job) => container.append(libraryJob(job)));
+    [['plate', '🔖 License plate results'], ['objects', '🚗✈️ Car / airplane results']].forEach(([method, title]) => {
+        const jobs = data.jobs.filter((job) => (job.method || 'objects') === method);
+        if (!jobs.length) return;
+        container.append(element('h3', 'library-method', `${title} (${jobs.length})`));
+        jobs.forEach((job) => container.append(libraryJob(job)));
+    });
 }
 
 function libraryJob(job) {

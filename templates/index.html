@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Video Frame Extractor - Car/Airplane Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=8">
+    <title>Video Frame Extractor - Car / Airplane / License Plate Detection</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=9">
 </head>
 <body>
     <div class="container">
         <header>
             <h1>🎥 Video Frame Extractor</h1>
-            <p>Extract frames containing cars or airplanes from videos</p>
+            <p>Extract frames containing cars, airplanes or license plates from videos</p>
         </header>
 
         <nav class="tabs" role="tablist" aria-label="Main menu">
@@ -34,6 +34,16 @@
 
             <!-- Home: upload -->
             <div class="tab-panel" id="tab-home" role="tabpanel" aria-labelledby="tab-btn-home">
+                <section class="method-section">
+                    <h2>Detection method</h2>
+                    <div class="method-group" role="radiogroup" aria-label="Detection method">
+                        <label><input type="radio" name="method" value="car" checked> 🚗 Cars</label>
+                        <label><input type="radio" name="method" value="airplane"> ✈️ Airplanes</label>
+                        <label><input type="radio" name="method" value="car,airplane"> 🚗✈️ Cars and airplanes</label>
+                        <label><input type="radio" name="method" value="plate"> 🔖 License plates</label>
+                    </div>
+                    <p class="settings-note" id="method-note"></p>
+                </section>
                 <section class="upload-section">
                     <h2>Upload Video File</h2>
                     <div class="upload-area" id="drop-zone">
@@ -145,10 +155,7 @@
 
                 <section class="subtab-panel" id="subtab-detection">
                     <h2>Detection Settings</h2>
-                    <div class="checkbox-group">
-                        <label><input type="checkbox" id="detect-cars" checked> Cars</label>
-                        <label><input type="checkbox" id="detect-airplanes" checked> Airplanes</label>
-                    </div>
+                    <p class="settings-note">Choose what to detect (cars, airplanes or license plates) on the Home tab.</p>
                     <div class="settings-form">
                         <label>Output format
                             <select id="format-select">
@@ -171,10 +178,10 @@
         </main>
 
         <footer>
-            <p>YOLOv8 • Detects cars and airplanes automatically</p>
+            <p>YOLOv8 • Detects cars, airplanes and license plates automatically</p>
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=8"></script>
+    <script src="/static/js/app.js?v=9"></script>
 </body>
 </html>
