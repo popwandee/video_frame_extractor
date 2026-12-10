@@ -254,19 +254,48 @@ class AppTest(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 401, url)
         self.assertEqual(self.client.post("/library/" + "0" * 32 + "/delete", json={"all": True}).status_code, 401)
 
-    def plate_models(self):
-        """Fake plate model (one plate) and vehicle model (one car) with real coordinates."""
+    def plate_models(self, boxes=None):
+        """Fake plate and vehicle models. boxes[n] lists the plate boxes of the n-th analysed frame."""
         class Boxes(FakeBoxes):
-            def __init__(self, cls):
-                super().__init__([cls])
-                self.xyxy, self.conf = [[10, 10, 40, 30]], [0.9]
+            def __init__(self, cls, xyxy):
+                super().__init__([cls] * len(xyxy))
+                self.xyxy, self.conf = xyxy, [0.9] * len(xyxy)
 
-        plate = lambda frame, **kw: [SimpleNamespace(boxes=Boxes(0))]
-        car = lambda frame, **kw: [SimpleNamespace(boxes=Boxes(2))]
+        calls = iter(boxes or [[[10, 10, 40, 30]]] * 50)
+        plate = lambda frame, **kw: [SimpleNamespace(boxes=Boxes(0, next(calls)))]
+        car = lambda frame, **kw: [SimpleNamespace(boxes=Boxes(2, [[0, 0, 60, 45]]))]
         for target, value in (("get_plate_model", lambda: plate), ("get_model", lambda: car)):
             patcher = mock.patch.object(webapp, target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def texture_video(self, sharp_frames, frames=45):
+        """Video whose plate area (10..40 x 10..30) is crisp noise only in sharp_frames."""
+        path = self.dir / "in.avi"
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (64, 48))
+        rng = np.random.default_rng(1)
+        for n in range(frames):
+            image = np.full((48, 64, 3), 90, np.uint8)
+            if n in sharp_frames:
+                image[10:30, 10:40] = rng.integers(0, 255, (20, 30, 3), dtype=np.uint8)
+            writer.write(image)
+        writer.release()
+        return path.read_bytes()
+
+    def test_one_plate_seen_in_many_frames_keeps_only_its_clearest(self):
+        self.plate_models()
+        body = self.upload(self.texture_video({20}), method="plate").get_json()  # 5 analysed frames
+        self.assertEqual([f["frame_number"] for f in body["results"]], [21])
+        self.assertEqual(body["results"][0]["track_ids"], [1])
+        self.assertEqual(body["results"][0]["clarity"], 100)
+        self.assertEqual(len(list((self.dir / "plate_previews" / body["job_id"]).glob("frame_*"))), 1)
+
+    def test_different_plates_are_tracked_separately(self):
+        near, far = [[10, 10, 40, 30]], [[10, 10, 40, 30], [200, 200, 230, 220]]
+        self.plate_models([near, near, far, far, near])
+        body = self.upload(self.texture_video(set(range(45))), method="plate").get_json()
+        tracks = sorted(t for f in body["results"] for t in f["track_ids"])
+        self.assertEqual(tracks, [1, 2])  # the second plate appeared once, as its own track
 
     def test_plate_results_have_boxes_and_their_own_folders(self):
         self.plate_models()
@@ -277,7 +306,10 @@ class AppTest(unittest.TestCase):
         self.assertFalse((self.dir / "previews").exists())
         with self.client.get(body["results"][0]["url"]) as image:
             frame = cv2.imdecode(np.frombuffer(image.data, np.uint8), cv2.IMREAD_COLOR)
-        self.assertGreater(int(frame[30, 25][2]) - int(frame[30, 25][0]), 150)  # red plate box edge
+        red = lambda y, x: int(frame[y, x][2]) - int(frame[y, x][0])
+        self.assertGreater(red(35, 25), 150)          # box line, outside the plate (10..40, 10..30)
+        self.assertLess(abs(red(30, 25)), 40)         # plate edge is not covered
+        self.assertLess(abs(red(20, 25)), 40)         # plate area is untouched
         self.assertEqual(frame.shape, (48, 64, 3))                           # full frame
         keep = self.client.post(f"/jobs/{body['job_id']}/keep",
                                 json={"files": [body["results"][0]["name"]]})

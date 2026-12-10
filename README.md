@@ -22,6 +22,13 @@ answers with an error asking for the file.
 
 - Frames with at least one plate are saved as the **full frame** with a red box around each plate
   and a green box around each car, bus or truck (`yolov8n.pt` finds the vehicles).
+- Each plate is **tracked** from one analysed frame to the next (nearest plate of similar size;
+  a plate missing for more than 2 analysed frames ends its track). Only the clearest frame of
+  each plate is kept, so a car standing in view no longer fills the results with copies.
+  Clearest = sharpest plate crop (scaled to a fixed width) times detector confidence; plates cut
+  off by the picture edge count half. The card shows the plate number (`#1`) and its clarity (0-100
+  against the best plate of the video). Tuning: `PLATE_CROP_WIDTH`, `PlateSelector.MAX_MISSED`,
+  `MAX_SHIFT`. This is a sharpness estimate, not OCR; the text itself is not read.
 - Plate results are kept apart from car/airplane results: `plate_previews/<job id>/` while
   reviewing and `plate_outputs/<job id>/` once kept. The Saved tab lists them in their own section.
 

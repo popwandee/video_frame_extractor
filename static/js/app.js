@@ -6,7 +6,7 @@ let jobId = null;  // preview waiting for a decision
 let previousTab = 'home';
 
 const METHOD_NOTES = {
-    plate: 'Saves full frames with boxes around license plates (red) and vehicles (green), kept in a separate folder.',
+    plate: 'Follows each plate and saves only the clearest frame of it, with boxes around plates (red) and vehicles (green), in a separate folder.',
 };
 
 function chosenMethod() {
@@ -96,6 +96,10 @@ function frameCard(frame, isBest, grouped) {
         `Frame #${frame.frame_number} · ${frame.timestamp.toFixed(2)}s`));
     const badges = element('div', 'frame-classes');
     frame.detected_classes.forEach((name) => badges.append(element('span', 'class-badge', name)));
+    if (frame.track_ids && frame.track_ids.length) {
+        badges.append(element('span', 'class-badge',
+            `plate ${frame.track_ids.map((id) => '#' + id).join(' ')} · clarity ${frame.clarity}`));
+    }
     const view = element('a', '', 'View full size');
     view.href = frame.url;
     view.target = '_blank';
@@ -429,6 +433,10 @@ function libraryJob(job) {
         info.append(element('div', 'frame-number', `${label} · ${formatBytes(frame.size)}`));
         const badges = element('div', 'frame-classes');
         (frame.detected_classes || []).forEach((name) => badges.append(element('span', 'class-badge', name)));
+        if (frame.track_ids && frame.track_ids.length) {
+            badges.append(element('span', 'class-badge',
+                `plate ${frame.track_ids.map((id) => '#' + id).join(' ')} · clarity ${frame.clarity}`));
+        }
         const view = element('a', '', 'View full size');
         view.href = frame.url;
         view.target = '_blank';

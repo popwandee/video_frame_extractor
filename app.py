@@ -37,6 +37,7 @@ METHODS = ("objects", "plate")
 # Results of each method live in their own folders.
 AREAS = {"objects": {"previews": "previews", "outputs": "outputs"},
          "plate": {"previews": "plate_previews", "outputs": "plate_outputs"}}
+META_KEYS = ("frame_number", "timestamp", "detected_classes", "group", "track_ids", "clarity")
 PLATE_COLOR, VEHICLE_COLOR = (0, 0, 255), (0, 200, 0)  # BGR: red plate, green vehicle
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 FRAME_NAME = re.compile(r"frame_\d{6,}\.(png|jpg)")
@@ -54,6 +55,7 @@ app.config.update(
     FRAME_STEP=10,      # analyse every Nth frame
     MAX_FRAMES=300,     # most frames saved per video
     MIN_CONFIDENCE=0.25,
+    PLATE_CROP_WIDTH=160,  # plate crops are scaled to this width before judging sharpness
     GROUP_MAX_DIFF=0.06,   # frames differing less than this (0..1) look alike
     GROUP_MAX_GAP=2.0,     # seconds between neighbours of one group
     GROUP_MAX_SPAN=15.0,   # longest stretch of video one group may cover
@@ -309,8 +311,9 @@ def describe_groups(frames, signatures, fps):
     """Add a group number to every frame and return the groups with their best frame."""
     result = []
     for number, members in enumerate(group_frames(frames, signatures, fps), start=1):
-        # best = most detections, then sharpest
-        best = max(members, key=lambda i: (frames[i]["box_count"], signatures[i][1]))
+        # best = clearest plate (plate method), then most detections, then sharpest
+        best = max(members, key=lambda i: (frames[i].get("quality", 0), frames[i]["box_count"],
+                                           signatures[i][1]))
         for i in members:
             frames[i]["group"] = number
         result.append({"id": number, "best": frames[best]["name"],
@@ -327,44 +330,137 @@ def detections(result):
             for xyxy, conf, cls in zip(boxes.xyxy, boxes.conf, boxes.cls)]
 
 
-def draw_boxes(frame, items, color, label):
+def draw_boxes(frame, items, color, label, gap=0.0, tags=None):
+    """Draw a box and caption per item. gap (share of the box's short side) keeps the
+    line and the caption off the object, so a plate stays readable inside its box."""
     height, width = frame.shape[:2]
-    thickness = max(2, round(max(height, width) / 400))
+    thickness = max(2, round(max(height, width) / 500))
     scale = max(0.5, max(height, width) / 1600)
-    for x1, y1, x2, y2, conf, _ in items:
-        p1, p2 = (int(x1), int(y1)), (int(x2), int(y2))
-        cv2.rectangle(frame, p1, p2, color, thickness)
-        text = f"{label} {conf:.2f}"
+    for n, (x1, y1, x2, y2, conf, _) in enumerate(items):
+        pad = round(thickness + (max(3, gap * min(x2 - x1, y2 - y1)) if gap else 0))
+        left, top = max(int(x1) - pad, 0), max(int(y1) - pad, 0)
+        right, bottom = min(int(x2) + pad, width - 1), min(int(y2) + pad, height - 1)
+        cv2.rectangle(frame, (left, top), (right, bottom), color, thickness)
+        text = f"{label}{tags[n] if tags else ''} {conf:.2f}"
         (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
-        top = max(p1[1] - th - base, 0)
-        cv2.rectangle(frame, (p1[0], top), (p1[0] + tw, top + th + base), color, -1)
-        cv2.putText(frame, text, (p1[0], top + th), cv2.FONT_HERSHEY_SIMPLEX, scale,
+        box_h = th + base
+        # caption above the box, or below it when there is no room; never over the object
+        y = top - box_h if top - box_h >= 0 else min(bottom + 1, height - box_h)
+        if not gap and y < 0:
+            y = 0
+        cv2.rectangle(frame, (left, y), (left + tw, y + box_h), color, -1)
+        cv2.putText(frame, text, (left, y + th), cv2.FONT_HERSHEY_SIMPLEX, scale,
                     (255, 255, 255), 1, cv2.LINE_AA)
 
 
-def detect_frame(frame, options):
-    """Run the chosen method on one frame.
+def plate_quality(frame, box, conf):
+    """How readable a plate probably is: sharpness of the crop at a fixed width, times the
+    detector's confidence. Resizing first means a blurry enlarged crop scores low and a
+    crisp large one scores high. Plates cut off by the picture edge count half."""
+    height, width = frame.shape[:2]
+    x1, y1 = max(int(box[0]), 0), max(int(box[1]), 0)
+    x2, y2 = min(int(box[2]), width), min(int(box[3]), height)
+    if x2 - x1 < 4 or y2 - y1 < 4:
+        return 0.0
+    gray = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    target = app.config["PLATE_CROP_WIDTH"]
+    rows = max(1, round(gray.shape[0] * target / gray.shape[1]))
+    gray = cv2.resize(gray, (target, rows),
+                      interpolation=cv2.INTER_AREA if gray.shape[1] > target else cv2.INTER_LINEAR)
+    cut = x1 <= 0 or y1 <= 0 or x2 >= width or y2 >= height
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var()) * conf * (0.5 if cut else 1.0)
 
-    Returns None when nothing was found, otherwise (image to save, class names, box count).
-    "objects" saves the frame as it is; "plate" saves it with boxes drawn around the
-    license plates and the vehicles.
+
+class PlateSelector:
+    """Follows each plate from one analysed frame to the next and keeps its clearest frame.
+
+    A plate is matched to the nearest plate of the previous analysed frames (similar size,
+    moved less than a few plate widths); a plate unseen for more than MAX_MISSED analysed
+    frames ends its track. Each track owns the one saved frame in which it was clearest.
     """
+
+    MAX_MISSED = 2
+    MAX_SHIFT = 3.0   # in plate widths
+    MAX_RESIZE = 3.0  # plate width may change by this factor between analysed frames
+
+    def __init__(self):
+        self.tracks = {}   # id -> {"box", "seen", "quality", "name"}
+        self.owners = {}   # saved frame name -> ids of the tracks it is the best frame of
+        self.step = 0
+        self.next_id = 1
+
+    def match(self, boxes):
+        """Track id for each box; unmatched boxes start new tracks."""
+        self.step += 1
+        pairs = []
+        for tid, track in self.tracks.items():
+            if self.step - track["seen"] > self.MAX_MISSED + 1:
+                continue
+            tx1, ty1, tx2, ty2 = track["box"]
+            tw = max(tx2 - tx1, 1.0)
+            for j, (x1, y1, x2, y2) in enumerate(boxes):
+                w = max(x2 - x1, 1.0)
+                if not 1 / self.MAX_RESIZE <= w / tw <= self.MAX_RESIZE:
+                    continue
+                shift = ((x1 + x2 - tx1 - tx2) ** 2 + (y1 + y2 - ty1 - ty2) ** 2) ** 0.5 / 2
+                if shift / max(w, tw) <= self.MAX_SHIFT:
+                    pairs.append((shift / max(w, tw), tid, j))
+        ids, used = [None] * len(boxes), set()
+        for _, tid, j in sorted(pairs):
+            if ids[j] is None and tid not in used:
+                ids[j], used = tid, used | {tid}
+        for j, box in enumerate(boxes):
+            if ids[j] is None:
+                ids[j] = self.next_id
+                self.tracks[self.next_id] = {"quality": -1.0, "name": None}
+                self.next_id += 1
+            self.tracks[ids[j]].update(box=tuple(box), seen=self.step)
+        return ids
+
+    def observe(self, frame, plates):
+        """Match the plates of this frame; return their ids and those it improved on."""
+        ids = self.match([p[:4] for p in plates])
+        scores = [plate_quality(frame, p[:4], p[4]) for p in plates]
+        better = [(tid, q) for tid, q in zip(ids, scores) if q > self.tracks[tid]["quality"]]
+        return ids, better
+
+    def claim(self, name, better):
+        """Make name the best frame of the improved tracks; return frames nobody needs now."""
+        stale = []
+        for tid, quality in better:
+            track = self.tracks[tid]
+            old = track["name"]
+            track["quality"], track["name"] = quality, name
+            self.owners.setdefault(name, set()).add(tid)
+            if old:
+                self.owners[old].discard(tid)
+                if not self.owners[old]:
+                    del self.owners[old]
+                    stale.append(old)
+        return stale
+
+
+def detect_plates(frame):
+    """License plates and, to draw around them, the vehicles of one frame."""
     min_conf = app.config["MIN_CONFIDENCE"]
-    if options["method"] == "plate":
-        with _model_lock:
-            plates = detections(get_plate_model()(frame, verbose=False, conf=min_conf)[0])
-            if not plates:
-                return None
-            vehicles = detections(get_model()(frame, verbose=False, classes=VEHICLE_CLASSES,
-                                              conf=min_conf)[0])
-        image = frame.copy()
-        draw_boxes(image, vehicles, VEHICLE_COLOR, "vehicle")
-        draw_boxes(image, plates, PLATE_COLOR, "plate")
-        found = ["license_plate"] + (["vehicle"] if vehicles else [])
-        return image, found, len(plates)
+    with _model_lock:
+        plates = detections(get_plate_model()(frame, verbose=False, conf=min_conf)[0])
+        if not plates:
+            return [], []
+        vehicles = detections(get_model()(frame, verbose=False, classes=VEHICLE_CLASSES,
+                                          conf=min_conf)[0])
+    return plates, vehicles
+
+
+def detect_frame(frame, options):
+    """Find the chosen cars/airplanes in one frame.
+
+    Returns None when nothing was found, otherwise (frame, class names, box count).
+    """
     names = {index: name for name, index in CLASSES.items()}
     with _model_lock:
-        result = get_model()(frame, verbose=False, classes=options["classes"], conf=min_conf)[0]
+        result = get_model()(frame, verbose=False, classes=options["classes"],
+                             conf=app.config["MIN_CONFIDENCE"])[0]
     if not len(result.boxes):
         return None
     return frame, sorted({names[int(c)] for c in result.boxes.cls}), len(result.boxes)
@@ -386,6 +482,7 @@ def process_video(path, options, source=""):
     params = [cv2.IMWRITE_JPEG_QUALITY, options["quality"]] if suffix == "jpg" else []
     fps = cap.get(cv2.CAP_PROP_FPS)
     frames, signatures, number, read_any, truncated = [], [], 0, False, False
+    selector = PlateSelector() if method == "plate" else None
 
     try:
         while cap.grab():
@@ -396,13 +493,27 @@ def process_video(path, options, source=""):
             if not ok:
                 continue
             read_any = True
-            found = detect_frame(frame, options)
-            if not found:
-                continue
-            image, classes, box_count = found
+            if selector:
+                plates, vehicles = detect_plates(frame)
+                ids, better = selector.observe(frame, plates)
+                if not better:
+                    continue  # no plate is clearer here than in a frame already saved
+                found = None
+            else:
+                found = detect_frame(frame, options)
+                if not found:
+                    continue
             if len(frames) >= app.config["MAX_FRAMES"]:
                 truncated = True
                 break
+            if selector:
+                image = frame.copy()
+                draw_boxes(image, vehicles, VEHICLE_COLOR, "vehicle")
+                draw_boxes(image, plates, PLATE_COLOR, "plate", gap=0.25,
+                           tags=[f" #{tid}" for tid in ids])
+                classes, box_count = ["license_plate"] + (["vehicle"] if vehicles else []), len(plates)
+            else:
+                image, classes, box_count = found
             filename = f"frame_{number:06d}.{suffix}"
             if not cv2.imwrite(str(out_dir / filename), image, params):
                 raise OSError(f"could not write {filename}")
@@ -415,6 +526,11 @@ def process_video(path, options, source=""):
                 "box_count": box_count,
             })
             signatures.append(signature(frame))
+            if selector:  # frames that are no plate's clearest any more are dropped
+                for old in selector.claim(filename, better):
+                    (out_dir / old).unlink(missing_ok=True)
+                    i = next(i for i, f in enumerate(frames) if f["name"] == old)
+                    del frames[i], signatures[i]
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
@@ -422,13 +538,19 @@ def process_video(path, options, source=""):
         cap.release()
         _active_jobs.discard(job_id)
 
+    if selector:
+        best = max((t["quality"] for t in selector.tracks.values()), default=0) or 1.0
+        for f in frames:
+            owned = sorted(selector.owners[f["name"]])
+            f["track_ids"], f["box_count"] = owned, len(owned)
+            f["quality"] = max(selector.tracks[t]["quality"] for t in owned)
+            f["clarity"] = round(100 * f["quality"] / best)
     groups = describe_groups(frames, signatures, fps)
     if not frames:
         out_dir.rmdir()
     else:
         write_meta(out_dir, {"source": source, "created": time.time(), "method": method, "frames": {
-            f["name"]: {k: f[k] for k in ("frame_number", "timestamp", "detected_classes", "group")}
-            for f in frames}})
+            f["name"]: {k: f[k] for k in META_KEYS if k in f} for f in frames}})
         os.utime(out_dir)  # the preview period starts now
 
     if not read_any:
@@ -618,7 +740,9 @@ def library():
                                "size": path.stat().st_size,
                                "frame_number": info.get("frame_number"),
                                "timestamp": info.get("timestamp"),
-                               "detected_classes": info.get("detected_classes", [])})
+                               "detected_classes": info.get("detected_classes", []),
+                               "track_ids": info.get("track_ids", []),
+                               "clarity": info.get("clarity")})
             jobs.append({"job_id": directory.name, "method": method, "source": meta.get("source") or "Unknown source",
                          "created": meta.get("created") or directory.stat().st_mtime,
                          "count": len(frames), "size": sum(f["size"] for f in frames),
