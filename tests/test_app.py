@@ -387,6 +387,8 @@ class AppTest(unittest.TestCase):
             self.assertIn(f'id="tab-{tab}"', page)
         self.assertIn('id="password-form"', page)
         self.assertIn('name="method" value="plate"', page)
+        for part in ("library-categories", "library-batches", "library-batch"):
+            self.assertIn(f'id="{part}"', page)
 
     def test_network_listening_needs_password(self):
         with mock.patch.dict("os.environ", HOST="0.0.0.0"), self.assertRaises(SystemExit):

@@ -402,20 +402,104 @@ async function loadLibrary() {
     }
 }
 
+const CATEGORIES = [
+    { key: 'plate', title: '🔖 License plates' },
+    { key: 'objects', title: '🚗✈️ Cars and Airplanes' },
+];
+let library = { jobs: [] };
+const libraryView = { category: null, batch: null };  // what the user has chosen so far
+
+function plural(count, word) {
+    return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function batches(count) {
+    return `${count} ${count === 1 ? 'batch' : 'batches'}`;
+}
+
+function categoryJobs(key) {
+    return library.jobs.filter((job) => (job.method || 'objects') === key);
+}
+
 function renderLibrary(data) {
-    const container = $('library-container');
-    container.replaceChildren();
+    library = data;
     $('library-empty').classList.toggle('hidden', data.jobs.length > 0);
     $('library-summary').textContent = data.jobs.length
-        ? `${data.total_frames} saved frames in ${data.jobs.length} batch${data.jobs.length > 1 ? 'es' : ''} · ${formatBytes(data.total_bytes)} on disk`
+        ? `${plural(data.total_frames, 'saved frame')} in ${batches(data.jobs.length)} · ${formatBytes(data.total_bytes)} on disk`
         : 'No saved frames';
-    [['plate', '🔖 License plate results'], ['objects', '🚗✈️ Car / airplane results']].forEach(([method, title]) => {
-        const jobs = data.jobs.filter((job) => (job.method || 'objects') === method);
-        if (!jobs.length) return;
-        container.append(element('h3', 'library-method', `${title} (${jobs.length})`));
-        jobs.forEach((job) => container.append(libraryJob(job)));
+    renderLibraryView();
+}
+
+function renderLibraryView() {
+    const { category } = libraryView;
+    const job = libraryView.batch && library.jobs.find((j) => j.job_id === libraryView.batch);
+    if (!job) libraryView.batch = null;
+    if (category && !categoryJobs(category).length) libraryView.category = null;
+
+    $('library-categories').classList.toggle('hidden', !!libraryView.category || !library.jobs.length);
+    $('library-batches').classList.toggle('hidden', !libraryView.category || !!job);
+    $('library-batch').classList.toggle('hidden', !job);
+
+    const cards = $('library-categories');
+    cards.replaceChildren();
+    CATEGORIES.forEach(({ key, title }) => {
+        const jobs = categoryJobs(key);
+        const card = element('button', 'category-card');
+        card.type = 'button';
+        card.disabled = !jobs.length;
+        const frames = jobs.reduce((sum, j) => sum + j.count, 0);
+        const bytes = jobs.reduce((sum, j) => sum + j.size, 0);
+        card.append(element('strong', '', title),
+            element('span', '', jobs.length
+                ? `${batches(jobs.length)} · ${plural(frames, 'frame')} · ${formatBytes(bytes)}`
+                : 'Nothing saved'));
+        card.addEventListener('click', () => { libraryView.category = key; renderLibraryView(); });
+        cards.append(card);
+    });
+
+    if (libraryView.category && !job) renderBatchList(libraryView.category);
+    if (job) {
+        const container = $('library-container');
+        container.replaceChildren(libraryJob(job));  // the images are only created now
+    } else {
+        $('library-container').replaceChildren();
+    }
+}
+
+function renderBatchList(key) {
+    $('library-batches-title').textContent = CATEGORIES.find((c) => c.key === key).title;
+    const rows = $('batch-rows');
+    rows.replaceChildren();
+    categoryJobs(key).forEach((job) => {
+        const when = new Date(job.created * 1000);
+        const found = [...new Set(job.frames.flatMap((f) => f.detected_classes || []))].join(', ');
+        const row = element('tr');
+        const view = element('button', 'btn-primary', 'View images');
+        view.type = 'button';
+        view.addEventListener('click', () => { libraryView.batch = job.job_id; renderLibraryView(); });
+        const zip = element('a', 'btn-link', '⬇️ Zip');
+        zip.href = job.download_url;
+        const actions = element('td', 'batch-actions');
+        actions.append(view, zip);
+        [when.toLocaleDateString(), when.toLocaleTimeString(), job.source, found || '-',
+            plural(job.count, 'frame'), formatBytes(job.size)].forEach((text, i) => {
+            const cell = element('td', '', text);
+            cell.dataset.label = ['Date', 'Time', 'Source', 'Found', 'Results', 'Size'][i];
+            row.append(cell);
+        });
+        row.append(actions);
+        rows.append(row);
     });
 }
+
+$('back-to-categories').addEventListener('click', () => {
+    libraryView.category = null;
+    renderLibraryView();
+});
+$('back-to-batches').addEventListener('click', () => {
+    libraryView.batch = null;
+    renderLibraryView();
+});
 
 function libraryJob(job) {
     const section = element('section', 'library-job');

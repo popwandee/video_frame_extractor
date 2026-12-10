@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car / Airplane / License Plate Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=11">
+    <link rel="stylesheet" href="/static/css/style.css?v=12">
 </head>
 <body>
     <div class="container">
@@ -121,7 +121,26 @@
                         <button type="button" id="library-refresh" class="btn-secondary">Refresh</button>
                     </div>
                     <p id="library-empty" class="results-empty hidden">Nothing saved yet. Keep frames from the Results tab and they will appear here.</p>
-                    <div id="library-container" class="library-container"></div>
+                    <!-- 1. choose a category, 2. choose a batch, 3. see its images -->
+                    <div id="library-categories" class="category-cards"></div>
+                    <div id="library-batches" class="hidden">
+                        <div class="library-nav">
+                            <button type="button" id="back-to-categories" class="btn-secondary">← Categories</button>
+                            <h3 id="library-batches-title"></h3>
+                        </div>
+                        <div class="batch-table-wrap">
+                            <table class="batch-table">
+                                <thead><tr><th>Date</th><th>Time</th><th>Source</th><th>Found</th><th>Results</th><th>Size</th><th></th></tr></thead>
+                                <tbody id="batch-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div id="library-batch" class="hidden">
+                        <div class="library-nav">
+                            <button type="button" id="back-to-batches" class="btn-secondary">← Batches</button>
+                        </div>
+                        <div id="library-container" class="library-container"></div>
+                    </div>
                 </section>
             </div>
 
@@ -184,6 +203,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=11"></script>
+    <script src="/static/js/app.js?v=12"></script>
 </body>
 </html>

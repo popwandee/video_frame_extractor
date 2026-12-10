@@ -515,3 +515,18 @@ footer {
 .method-group { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0.75rem 0; }
 .method-group label { cursor: pointer; }
 .library-method { margin: 1.5rem 0 0.5rem; }
+
+.category-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.category-card { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left;
+    padding: 20px; border: 1px solid #d1d5db; border-radius: 12px; background: #f9fafb; color: #111827; cursor: pointer; }
+.category-card strong { font-size: 1.15rem; }
+.category-card span { color: #6b7280; }
+.category-card:hover:not(:disabled) { border-color: #1d4ed8; background: #eff6ff; }
+.category-card:disabled { opacity: 0.55; cursor: default; }
+.library-nav { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.library-nav h3 { margin: 0; }
+.batch-table-wrap { overflow-x: auto; }
+.batch-table { width: 100%; border-collapse: collapse; }
+.batch-table th, .batch-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e5e7eb; }
+.batch-table th { color: #6b7280; font-weight: 600; font-size: 0.85rem; }
+.batch-actions { display: flex; gap: 12px; align-items: center; white-space: nowrap; }
