@@ -6,19 +6,23 @@ let jobId = null;  // preview waiting for a decision
 let previousTab = 'home';
 
 const METHOD_NOTES = {
+    objects: 'Follows each car and airplane and saves only its best frame: whole, sharp and large. For an airplane the sharpest end counts too, so the tail number is as legible as possible.',
     plate: 'Follows each plate and saves only the clearest frame of it, with boxes around plates (red) and vehicles (green), in a separate folder.',
 };
 
 function chosenMethod() {
     const radio = document.querySelector('input[name="method"]:checked');
-    return radio ? radio.value : 'car';
+    return radio ? radio.value : 'objects';
 }
 
 function options() {
-    const choice = chosenMethod();
+    const method = chosenMethod();
+    const classes = [];
+    if ($('detect-cars').checked) classes.push('car');
+    if ($('detect-airplanes').checked) classes.push('airplane');
     return {
-        method: choice === 'plate' ? 'plate' : 'objects',
-        classes: choice === 'plate' ? '' : choice,
+        method,
+        classes: method === 'plate' ? '' : classes.join(','),
         format: $('format-select').value,
         quality: $('quality-input').value,
     };
@@ -26,6 +30,7 @@ function options() {
 
 async function submit(path, init, message) {
     if (busy) return;
+    if (chosenMethod() === 'objects' && !options().classes) return showError('Tick Cars, Airplanes or both.');
     if (jobId && !confirm('Erase the frames you have not saved yet?')) return;
 
     busy = true;
@@ -98,7 +103,7 @@ function frameCard(frame, isBest, grouped) {
     frame.detected_classes.forEach((name) => badges.append(element('span', 'class-badge', name)));
     if (frame.track_ids && frame.track_ids.length) {
         badges.append(element('span', 'class-badge',
-            `plate ${frame.track_ids.map((id) => '#' + id).join(' ')} · clarity ${frame.clarity}`));
+            `track ${frame.track_ids.map((id) => '#' + id).join(' ')} · clarity ${frame.clarity}`));
     }
     const view = element('a', '', 'View full size');
     view.href = frame.url;
@@ -304,8 +309,15 @@ const SETTINGS_KEY = 'vfe-detection';
 function loadSettings() {
     try {
         const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        if (['car', 'airplane', 'car,airplane'].includes(saved.method)) {  // older saved choice
+            saved.cars = saved.method.includes('car');
+            saved.airplanes = saved.method.includes('airplane');
+            saved.method = 'objects';
+        }
         const radio = [...document.querySelectorAll('input[name="method"]')].find((r) => r.value === saved.method);
         if (radio) radio.checked = true;
+        if (typeof saved.cars === 'boolean') $('detect-cars').checked = saved.cars;
+        if (typeof saved.airplanes === 'boolean') $('detect-airplanes').checked = saved.airplanes;
         if (['png', 'jpeg'].includes(saved.format)) $('format-select').value = saved.format;
         if (Number.isInteger(saved.quality)) $('quality-input').value = Math.min(Math.max(saved.quality, 1), 100);
     } catch (e) { /* ignore unreadable settings */ }
@@ -315,18 +327,22 @@ function saveSettings() {
     try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
             method: chosenMethod(),
+            cars: $('detect-cars').checked,
+            airplanes: $('detect-airplanes').checked,
             format: $('format-select').value,
             quality: parseInt($('quality-input').value, 10) || 85,
         }));
     } catch (e) { /* storage may be blocked */ }
 }
 
-['format-select', 'quality-input'].forEach((id) => {
+['detect-cars', 'detect-airplanes', 'format-select', 'quality-input'].forEach((id) => {
     $(id).addEventListener('change', saveSettings);
 });
 
 function showMethodNote() {
-    $('method-note').textContent = METHOD_NOTES[chosenMethod()] || '';
+    const method = chosenMethod();
+    $('method-note').textContent = METHOD_NOTES[method] || '';
+    $('object-classes').classList.toggle('hidden', method !== 'objects');
 }
 document.querySelectorAll('input[name="method"]').forEach((radio) => {
     radio.addEventListener('change', () => { saveSettings(); showMethodNote(); });
@@ -435,7 +451,7 @@ function libraryJob(job) {
         (frame.detected_classes || []).forEach((name) => badges.append(element('span', 'class-badge', name)));
         if (frame.track_ids && frame.track_ids.length) {
             badges.append(element('span', 'class-badge',
-                `plate ${frame.track_ids.map((id) => '#' + id).join(' ')} · clarity ${frame.clarity}`));
+                `track ${frame.track_ids.map((id) => '#' + id).join(' ')} · clarity ${frame.clarity}`));
         }
         const view = element('a', '', 'View full size');
         view.href = frame.url;

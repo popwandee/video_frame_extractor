@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Video Frame Extractor - Car / Airplane / License Plate Detection</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=10">
+    <link rel="stylesheet" href="/static/css/style.css?v=11">
 </head>
 <body>
     <div class="container">
@@ -37,10 +37,12 @@
                 <section class="method-section">
                     <h2>Detection method</h2>
                     <div class="method-group" role="radiogroup" aria-label="Detection method">
-                        <label><input type="radio" name="method" value="car" checked> 🚗 Cars</label>
-                        <label><input type="radio" name="method" value="airplane"> ✈️ Airplanes</label>
-                        <label><input type="radio" name="method" value="car,airplane"> 🚗✈️ Cars and airplanes</label>
+                        <label><input type="radio" name="method" value="objects" checked> 🚗✈️ Cars and Airplanes</label>
                         <label><input type="radio" name="method" value="plate"> 🔖 License plates</label>
+                    </div>
+                    <div class="checkbox-group" id="object-classes">
+                        <label><input type="checkbox" id="detect-cars" checked> Cars</label>
+                        <label><input type="checkbox" id="detect-airplanes" checked> Airplanes</label>
                     </div>
                     <p class="settings-note" id="method-note"></p>
                 </section>
@@ -155,7 +157,7 @@
 
                 <section class="subtab-panel" id="subtab-detection">
                     <h2>Detection Settings</h2>
-                    <p class="settings-note">Choose what to detect (cars, airplanes or license plates) on the Home tab.</p>
+                    <p class="settings-note">Choose what to detect (cars and airplanes, or license plates) on the Home tab.</p>
                     <div class="settings-form">
                         <label>Output format
                             <select id="format-select">
@@ -182,6 +184,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/app.js?v=10"></script>
+    <script src="/static/js/app.js?v=11"></script>
 </body>
 </html>

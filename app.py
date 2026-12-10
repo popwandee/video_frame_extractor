@@ -39,6 +39,7 @@ AREAS = {"objects": {"previews": "previews", "outputs": "outputs"},
          "plate": {"previews": "plate_previews", "outputs": "plate_outputs"}}
 META_KEYS = ("frame_number", "timestamp", "detected_classes", "group", "track_ids", "clarity")
 PLATE_COLOR, VEHICLE_COLOR = (0, 0, 255), (0, 200, 0)  # BGR: red plate, green vehicle
+AIRPLANE_COLOR = (255, 120, 0)                          # BGR: blue airplane
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 FRAME_NAME = re.compile(r"frame_\d{6,}\.(png|jpg)")
 MAX_BYTES = 500 * 1024 * 1024
@@ -56,6 +57,7 @@ app.config.update(
     MAX_FRAMES=300,     # most frames saved per video
     MIN_CONFIDENCE=0.25,
     PLATE_CROP_WIDTH=160,  # plate crops are scaled to this width before judging sharpness
+    OBJECT_CROP_WIDTH=320, # the same for cars and airplanes
     GROUP_MAX_DIFF=0.06,   # frames differing less than this (0..1) look alike
     GROUP_MAX_GAP=2.0,     # seconds between neighbours of one group
     GROUP_MAX_SPAN=15.0,   # longest stretch of video one group may cover
@@ -353,35 +355,72 @@ def draw_boxes(frame, items, color, label, gap=0.0, tags=None):
                     (255, 255, 255), 1, cv2.LINE_AA)
 
 
-def plate_quality(frame, box, conf):
-    """How readable a plate probably is: sharpness of the crop at a fixed width, times the
-    detector's confidence. Resizing first means a blurry enlarged crop scores low and a
-    crisp large one scores high. Plates cut off by the picture edge count half."""
-    height, width = frame.shape[:2]
+def crop_gray(frame, box, width):
+    """Grayscale crop of box scaled to a fixed width, and whether the picture edge cuts it.
+
+    Scaling first means a blurry enlarged crop scores low and a crisp large one scores high.
+    Returns (None, False) for a crop too small to judge.
+    """
+    height, full = frame.shape[:2]
     x1, y1 = max(int(box[0]), 0), max(int(box[1]), 0)
-    x2, y2 = min(int(box[2]), width), min(int(box[3]), height)
+    x2, y2 = min(int(box[2]), full), min(int(box[3]), height)
     if x2 - x1 < 4 or y2 - y1 < 4:
-        return 0.0
+        return None, False
     gray = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-    target = app.config["PLATE_CROP_WIDTH"]
-    rows = max(1, round(gray.shape[0] * target / gray.shape[1]))
-    gray = cv2.resize(gray, (target, rows),
-                      interpolation=cv2.INTER_AREA if gray.shape[1] > target else cv2.INTER_LINEAR)
-    cut = x1 <= 0 or y1 <= 0 or x2 >= width or y2 >= height
-    return float(cv2.Laplacian(gray, cv2.CV_64F).var()) * conf * (0.5 if cut else 1.0)
+    rows = max(1, round(gray.shape[0] * width / gray.shape[1]))
+    gray = cv2.resize(gray, (width, rows),
+                      interpolation=cv2.INTER_AREA if gray.shape[1] > width else cv2.INTER_LINEAR)
+    margin = 2
+    clipped = x1 <= margin or y1 <= margin or x2 >= full - margin or y2 >= height - margin
+    return gray, clipped
 
 
-class PlateSelector:
-    """Follows each plate from one analysed frame to the next and keeps its clearest frame.
+def sharpness(gray):
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
-    A plate is matched to the nearest plate of the previous analysed frames (similar size,
-    moved less than a few plate widths); a plate unseen for more than MAX_MISSED analysed
-    frames ends its track. Each track owns the one saved frame in which it was clearest.
+
+def edge_count(frame, box, margin=2):
+    height, width = frame.shape[:2]
+    return sum((box[0] <= margin, box[1] <= margin, box[2] >= width - margin,
+                box[3] >= height - margin))
+
+
+def plate_quality(frame, item):
+    """How readable a plate probably is: sharpness of its crop times detector confidence.
+    A plate cut off by the picture edge counts half."""
+    gray, clipped = crop_gray(frame, item[:4], app.config["PLATE_CROP_WIDTH"])
+    if gray is None:
+        return 0.0
+    return sharpness(gray) * item[4] * (0.5 if clipped else 1.0)
+
+
+def object_quality(frame, item):
+    """How well a car or airplane is shown: the whole object inside the picture, sharp, and
+    large. For an airplane the sharpest end (a quarter of its length) counts as much as the
+    whole, since the tail with its registration number is what has to be legible. There is
+    no tail detector, so this is an estimate."""
+    gray, _ = crop_gray(frame, item[:4], app.config["OBJECT_CROP_WIDTH"])
+    if gray is None:
+        return 0.0
+    score = sharpness(gray)
+    if item[5] == CLASSES["airplane"]:
+        end = max(gray.shape[1] // 4, 4)
+        score = 0.5 * score + 0.5 * max(sharpness(gray[:, :end]), sharpness(gray[:, -end:]))
+    whole = {0: 1.0, 1: 0.6}.get(edge_count(frame, item[:4]), 0.4)  # cut by 0, 1 or more edges
+    return score * item[4] * whole
+
+
+class TrackSelector:
+    """Follows each object from one analysed frame to the next and keeps its best frame.
+
+    An object is matched to the nearest object of the same class seen in the previous analysed
+    frames (similar size, moved less than a few widths); one unseen for more than MAX_MISSED
+    analysed frames ends its track. Each track owns the one saved frame in which it scored best.
     """
 
     MAX_MISSED = 2
-    MAX_SHIFT = 3.0   # in plate widths
-    MAX_RESIZE = 3.0  # plate width may change by this factor between analysed frames
+    MAX_SHIFT = 3.0   # in object widths
+    MAX_RESIZE = 3.0  # object width may change by this factor between analysed frames
 
     def __init__(self):
         self.tracks = {}   # id -> {"box", "seen", "quality", "name"}
@@ -389,8 +428,9 @@ class PlateSelector:
         self.step = 0
         self.next_id = 1
 
-    def match(self, boxes):
-        """Track id for each box; unmatched boxes start new tracks."""
+    def match(self, items):
+        """Track id for each (x1, y1, x2, y2, conf, class) item; new objects start new tracks."""
+        boxes = [item[:4] for item in items]
         self.step += 1
         pairs = []
         for tid, track in self.tracks.items():
@@ -399,6 +439,8 @@ class PlateSelector:
             tx1, ty1, tx2, ty2 = track["box"]
             tw = max(tx2 - tx1, 1.0)
             for j, (x1, y1, x2, y2) in enumerate(boxes):
+                if items[j][5] != track["cls"]:
+                    continue
                 w = max(x2 - x1, 1.0)
                 if not 1 / self.MAX_RESIZE <= w / tw <= self.MAX_RESIZE:
                     continue
@@ -412,15 +454,15 @@ class PlateSelector:
         for j, box in enumerate(boxes):
             if ids[j] is None:
                 ids[j] = self.next_id
-                self.tracks[self.next_id] = {"quality": -1.0, "name": None}
+                self.tracks[self.next_id] = {"quality": -1.0, "name": None, "cls": items[j][5]}
                 self.next_id += 1
             self.tracks[ids[j]].update(box=tuple(box), seen=self.step)
         return ids
 
-    def observe(self, frame, plates):
-        """Match the plates of this frame; return their ids and those it improved on."""
-        ids = self.match([p[:4] for p in plates])
-        scores = [plate_quality(frame, p[:4], p[4]) for p in plates]
+    def observe(self, frame, items, quality):
+        """Match the items of this frame; return their ids and those it improved on."""
+        ids = self.match(items)
+        scores = [quality(frame, item) for item in items]
         better = [(tid, q) for tid, q in zip(ids, scores) if q > self.tracks[tid]["quality"]]
         return ids, better
 
@@ -452,18 +494,12 @@ def detect_plates(frame):
     return plates, vehicles
 
 
-def detect_frame(frame, options):
-    """Find the chosen cars/airplanes in one frame.
-
-    Returns None when nothing was found, otherwise (frame, class names, box count).
-    """
-    names = {index: name for name, index in CLASSES.items()}
+def detect_objects(frame, options):
+    """Cars and/or airplanes of one frame, as detections()."""
     with _model_lock:
         result = get_model()(frame, verbose=False, classes=options["classes"],
                              conf=app.config["MIN_CONFIDENCE"])[0]
-    if not len(result.boxes):
-        return None
-    return frame, sorted({names[int(c)] for c in result.boxes.cls}), len(result.boxes)
+    return detections(result) if len(result.boxes) else []
 
 
 def process_video(path, options, source=""):
@@ -482,7 +518,8 @@ def process_video(path, options, source=""):
     params = [cv2.IMWRITE_JPEG_QUALITY, options["quality"]] if suffix == "jpg" else []
     fps = cap.get(cv2.CAP_PROP_FPS)
     frames, signatures, number, read_any, truncated = [], [], 0, False, False
-    selector = PlateSelector() if method == "plate" else None
+    selector = TrackSelector()
+    names = {index: name for name, index in CLASSES.items()}
 
     try:
         while cap.grab():
@@ -493,27 +530,34 @@ def process_video(path, options, source=""):
             if not ok:
                 continue
             read_any = True
-            if selector:
-                plates, vehicles = detect_plates(frame)
-                ids, better = selector.observe(frame, plates)
-                if not better:
-                    continue  # no plate is clearer here than in a frame already saved
-                found = None
+            if method == "plate":
+                items, vehicles = detect_plates(frame)
+                quality = plate_quality
             else:
-                found = detect_frame(frame, options)
-                if not found:
-                    continue
+                items, quality = detect_objects(frame, options), object_quality
+            if not items:
+                selector.observe(frame, [], quality)  # lets tracks of vanished objects age
+                continue
+            ids, better = selector.observe(frame, items, quality)
+            if not better:
+                continue  # nothing here shows its object better than a frame already saved
             if len(frames) >= app.config["MAX_FRAMES"]:
                 truncated = True
                 break
-            if selector:
+            if method == "plate":
                 image = frame.copy()
                 draw_boxes(image, vehicles, VEHICLE_COLOR, "vehicle")
-                draw_boxes(image, plates, PLATE_COLOR, "plate", gap=0.25,
+                draw_boxes(image, items, PLATE_COLOR, "plate", gap=0.25,
                            tags=[f" #{tid}" for tid in ids])
-                classes, box_count = ["license_plate"] + (["vehicle"] if vehicles else []), len(plates)
+                classes = ["license_plate"] + (["vehicle"] if vehicles else [])
             else:
-                image, classes, box_count = found
+                image = frame.copy()
+                for cls, color in ((CLASSES["car"], VEHICLE_COLOR), (CLASSES["airplane"], AIRPLANE_COLOR)):
+                    picked = [(item, tid) for item, tid in zip(items, ids) if item[5] == cls]
+                    draw_boxes(image, [item for item, _ in picked], color, names[cls],
+                               tags=[f" #{tid}" for _, tid in picked])
+                classes = sorted({names[item[5]] for item in items})
+            box_count = len(items)
             filename = f"frame_{number:06d}.{suffix}"
             if not cv2.imwrite(str(out_dir / filename), image, params):
                 raise OSError(f"could not write {filename}")
@@ -526,11 +570,11 @@ def process_video(path, options, source=""):
                 "box_count": box_count,
             })
             signatures.append(signature(frame))
-            if selector:  # frames that are no plate's clearest any more are dropped
-                for old in selector.claim(filename, better):
-                    (out_dir / old).unlink(missing_ok=True)
-                    i = next(i for i, f in enumerate(frames) if f["name"] == old)
-                    del frames[i], signatures[i]
+            # frames that are no object's best any more are dropped
+            for old in selector.claim(filename, better):
+                (out_dir / old).unlink(missing_ok=True)
+                i = next(i for i, f in enumerate(frames) if f["name"] == old)
+                del frames[i], signatures[i]
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
@@ -538,13 +582,15 @@ def process_video(path, options, source=""):
         cap.release()
         _active_jobs.discard(job_id)
 
-    if selector:
-        best = max((t["quality"] for t in selector.tracks.values()), default=0) or 1.0
-        for f in frames:
-            owned = sorted(selector.owners[f["name"]])
-            f["track_ids"], f["box_count"] = owned, len(owned)
-            f["quality"] = max(selector.tracks[t]["quality"] for t in owned)
-            f["clarity"] = round(100 * f["quality"] / best)
+    best = {}  # best quality per class, to give every frame a 0-100 clarity
+    for track in selector.tracks.values():
+        best[track["cls"]] = max(best.get(track["cls"], 0), track["quality"])
+    for f in frames:
+        owned = sorted(selector.owners[f["name"]])
+        f["track_ids"], f["box_count"] = owned, len(owned)
+        f["quality"] = max(selector.tracks[t]["quality"] for t in owned)
+        f["clarity"] = max(round(100 * selector.tracks[t]["quality"] / (best[selector.tracks[t]["cls"]] or 1))
+                           for t in owned)
     groups = describe_groups(frames, signatures, fps)
     if not frames:
         out_dir.rmdir()

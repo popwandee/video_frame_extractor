@@ -15,8 +15,8 @@ Open http://127.0.0.1:5000. The model (`models/yolov8n.pt`) downloads on first u
 
 ## License plate detection
 
-On the **Home** tab choose the detection method before uploading: cars, airplanes, both, or
-**License plates**. Plate detection needs a YOLO license plate model, which is not bundled:
+On the **Home** tab choose the detection method before uploading: **Cars and Airplanes** (tick one or both)
+or **License plates**. Plate detection needs a YOLO license plate model, which is not bundled:
 put its weights at `models/license_plate.pt` (or set `PLATE_MODEL_PATH`). Without it the app
 answers with an error asking for the file.
 
@@ -50,6 +50,15 @@ is plain HTTP, so use a trusted network or put an HTTPS proxy in front.
 - Uploads video or JPG/PNG files, or a direct http(s) file URL, up to 500 MB.
 - URLs that point to local or private network addresses are refused.
 - Every 10th frame is analysed; at most 300 frames are saved per video.
+- **Tracking (all methods):** each car, airplane or plate is followed from one analysed frame to the
+  next (same class, similar size, nearby; unseen for more than 2 analysed frames ends the track) and
+  only its best frame is kept. Best for a car = whole in the picture, sharp, large; for an airplane the
+  same, and the sharpest end (a quarter of its length) counts as much as the whole, to favour a clear
+  tail with its registration number. There is no tail detector or OCR, so this is an estimate.
+  Frames cut by the picture edge score lower (an airplane cut by one edge counts 60%, by more 40%).
+  Saved frames are full frames with a box and track number around every car (green) and
+  airplane (blue). The result card shows the track numbers and a 0-100 clarity. Tuning: `OBJECT_CROP_WIDTH`,
+  `TrackSelector.MAX_MISSED`, `MAX_SHIFT`.
 - Frames that look alike and are close in time (within 2 s, at most 15 s per group) are shown as one
   group. The best frame of each group (most detections, then sharpest) is pre-selected; use
   **Keep best only** per group or **Best of each group** to reset the choice.

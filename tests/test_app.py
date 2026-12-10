@@ -15,6 +15,11 @@ import fetch
 
 
 class FakeBoxes(list):
+    def __init__(self, items=(), xyxy=None):
+        super().__init__(items)
+        self.xyxy = xyxy if xyxy is not None else [[5, 5, 40, 40]] * len(self)
+        self.conf = [0.9] * len(self)
+
     @property
     def cls(self):
         return list(self)
@@ -32,7 +37,8 @@ class AppTest(unittest.TestCase):
 
         def model(frame, classes, **kwargs):
             self.calls.append(classes)
-            return [SimpleNamespace(boxes=FakeBoxes([classes[0]]))]
+            far = 150 * len(self.calls)  # a new object, far from the last one, in every analysed frame
+            return [SimpleNamespace(boxes=FakeBoxes([classes[0]], [[far, 0, far + 30, 20]]))]
 
         patcher = mock.patch.object(webapp, "get_model", lambda: model)
         patcher.start()
@@ -253,6 +259,49 @@ class AppTest(unittest.TestCase):
         for url in ("/library", "/outputs/" + "0" * 32 + "/frame_000001.png"):
             self.assertEqual(self.client.get(url).status_code, 401, url)
         self.assertEqual(self.client.post("/library/" + "0" * 32 + "/delete", json={"all": True}).status_code, 401)
+
+    def object_model(self, boxes, cls=4):
+        """Objects model showing boxes[n] (a list of boxes) in the n-th analysed frame."""
+        calls = iter(boxes)
+
+        def model(frame, classes, **kwargs):
+            xyxy = next(calls)
+            return [SimpleNamespace(boxes=FakeBoxes([cls] * len(xyxy), xyxy))]
+
+        patcher = mock.patch.object(webapp, "get_model", lambda: model)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def noise_video(self, frames=25):
+        path = self.dir / "in.avi"
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (64, 48))
+        rng = np.random.default_rng(2)
+        for _ in range(frames):
+            writer.write(rng.integers(0, 255, (48, 64, 3), dtype=np.uint8))
+        writer.release()
+        return path.read_bytes()
+
+    def test_object_standing_still_is_saved_once(self):
+        self.object_model([[[10, 10, 40, 30]]] * 5)
+        body = self.upload(self.noise_video(45), classes="airplane").get_json()
+        self.assertEqual(len(body["results"]), 1)
+        self.assertEqual(body["results"][0]["track_ids"], [1])
+        self.assertEqual(body["results"][0]["detected_classes"], ["airplane"])
+
+    def test_object_boxes_are_drawn_on_the_full_frame(self):
+        self.object_model([[[10, 10, 40, 30]]] * 3)
+        body = self.upload(classes="airplane", format="png").get_json()
+        with self.client.get(body["results"][0]["url"]) as image:
+            frame = cv2.imdecode(np.frombuffer(image.data, np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(frame.shape, (48, 64, 3))
+        b, g, r = (int(v) for v in frame[30 + 2, 25])  # on the bottom edge of the box
+        self.assertGreater(b - r, 150)                  # blue airplane box (BGR), nothing else is drawn here
+
+    def test_airplane_is_saved_when_whole_not_when_cut_by_the_edge(self):
+        cut_left, whole, cut_right = [[-10, 5, 40, 35]], [[10, 5, 50, 35]], [[30, 5, 70, 35]]
+        self.object_model([cut_left, whole, cut_right])
+        body = self.upload(self.noise_video(), classes="airplane").get_json()
+        self.assertEqual([f["frame_number"] for f in body["results"]], [11])
 
     def plate_models(self, boxes=None):
         """Fake plate and vehicle models. boxes[n] lists the plate boxes of the n-th analysed frame."""
